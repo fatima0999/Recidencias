@@ -1,0 +1,115 @@
+/* ===== SIPV - Rutas de Evacuación ===== */
+:root {
+  --rojo-audi: #bb0a21;
+  --negro: #111;
+  --corriente: #2e9e5b;
+  --porvencer: #e0a800;
+  --vencido: #c62828;
+  --sinfecha: #8a8a8a;
+}
+
+body { background: #fff; color: var(--negro); }
+
+/* Barra superior */
+.sipv-nav { background: #000; height: 76px; border-bottom: 3px solid var(--rojo-audi); }
+.btn-menu { color: #fff; border: 1px solid #333; font-size: 1.4rem; line-height: 1; }
+.btn-menu:hover { color: #fff; background: #222; }
+.sipv-logo { color: var(--rojo-audi); font-weight: 900; font-size: 2rem; letter-spacing: 2px; }
+.sipv-titulo { color: #fff; font-weight: 800; letter-spacing: 1px; }
+.sipv-subtitulo { color: #ccc; font-size: .85rem; }
+
+/* Título */
+.titulo-seccion { font-weight: 800; letter-spacing: 1px; border-left: 5px solid var(--rojo-audi); padding-left: 12px; }
+
+/* Botones */
+.btn-sipv { background: var(--rojo-audi); color: #fff; font-weight: 700; }
+.btn-sipv:hover { background: #8f0819; color: #fff; }
+
+/* Botones de la barra superior (mismo estilo que PDF) */
+.btn-nav { background: transparent; color: #fff; font-weight: 700; border: 1px solid #fff; border-radius: 8px; padding: .45rem 1rem; }
+.btn-nav:hover { background: #fff; color: #000; }
+
+/* Píldoras de nivel */
+.pildora { border-radius: 30px; padding: .45rem 1.2rem; font-weight: 600; background: #000; color: #fff; border: none; }
+.pildora.activa { background: var(--rojo-audi); }
+
+/* Tarjetas de resumen */
+.tarjeta-resumen { border: 1px solid #000; border-top: 5px solid #000; border-radius: 10px; padding: .8rem 1rem; display: flex; justify-content: space-between; align-items: center; }
+.tarjeta-resumen span { font-weight: 600; }
+.tarjeta-resumen strong { font-size: 1.6rem; }
+
+/* Croquis */
+.croquis-caja { position: relative; border: 1px solid #000; border-top: 5px solid #000; border-radius: 10px; padding: 3.5rem 3rem 1.5rem; background: #fafafa; }
+.croquis-encabezado { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); background: #000; color: #fff; text-align: center; padding: .35rem 1.6rem; border-radius: 10px; border-bottom: 3px solid var(--rojo-audi); font-weight: 800; letter-spacing: 1px; }
+.croquis-encabezado small { display: block; font-weight: 400; font-size: .7rem; letter-spacing: 0; }
+.croquis-lienzo { position: relative; width: 100%; }
+.croquis-lienzo img { width: 100%; display: block; user-select: none; }
+
+.btn-flecha { position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border-radius: 50%; border: none; background: #000; color: #fff; font-size: 1.2rem; z-index: 5; }
+.btn-flecha.izq { left: 6px; }
+.btn-flecha.der { right: 6px; }
+
+/* Rutas dibujadas sobre el croquis */
+.capa-rutas { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ruta { cursor: pointer; }
+.ruta .linea { fill: none; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.ruta .zona-clic { fill: none; stroke: transparent; stroke-width: 22; }
+.ruta .inicio { stroke: #fff; stroke-width: 2; }
+.ruta:hover .linea { stroke-width: 7; }
+.ruta.resaltada .linea { stroke-width: 8; stroke-dasharray: 14 8; animation: avanzar .8s linear infinite; }
+@keyframes avanzar { to { stroke-dashoffset: -22; } }
+.st-corriente { stroke: var(--corriente); } .fl-corriente { fill: var(--corriente); }
+.st-porvencer { stroke: var(--porvencer); } .fl-porvencer { fill: var(--porvencer); }
+.st-vencido   { stroke: var(--vencido); }   .fl-vencido   { fill: var(--vencido); }
+.st-sinfecha  { stroke: var(--sinfecha); }  .fl-sinfecha  { fill: var(--sinfecha); }
+
+.bg-corriente { background: var(--corriente); }
+.bg-porvencer { background: var(--porvencer); }
+.bg-vencido   { background: var(--vencido); }
+.bg-sinfecha  { background: var(--sinfecha); }
+.txt-corriente { color: var(--corriente); }
+.txt-porvencer { color: var(--porvencer); }
+.txt-vencido   { color: var(--vencido); }
+.txt-sinfecha  { color: var(--sinfecha); }
+
+.leyenda { display: flex; flex-wrap: wrap; gap: 1.2rem; font-size: .85rem; }
+
+/* Lista lateral */
+.tarjeta-lista { border: 1px solid #000; border-top: 5px solid #000; border-radius: 10px; padding: 1rem; max-height: 640px; overflow-y: auto; }
+.item-ruta { border: 1px solid #ddd; border-left: 6px solid var(--sinfecha); border-radius: 8px; padding: .6rem .8rem; margin-bottom: .6rem; cursor: pointer; }
+.item-ruta:hover { background: #f5f5f5; }
+.item-ruta.corriente { border-left-color: var(--corriente); }
+.item-ruta.porvencer { border-left-color: var(--porvencer); }
+.item-ruta.vencido   { border-left-color: var(--vencido); }
+.item-ruta .nombre { font-weight: 700; }
+.item-ruta small { color: #666; }
+.chip { font-size: .7rem; padding: 2px 8px; border-radius: 10px; color: #fff; }
+
+/* Menú lateral (igual que Activos) */
+.menu-sipv { background: #fff; width: 450px; }
+.menu-encabezado { background: #000; color: #fff; height: 95px; padding: 0 1.5rem; border-bottom: 3px solid var(--rojo-audi); }
+.menu-encabezado h4 { font-weight: 700; }
+.menu-sipv .offcanvas-body { padding: 2rem 1.4rem; }
+.menu-sipv .nav-link { color: #0d6efd; font-size: 1.25rem; padding: .6rem 1rem; border-radius: 6px; margin-bottom: .3rem; }
+.menu-sipv .nav-link i { color: #000; margin-right: 1rem; width: 26px; text-align: center; }
+.menu-sipv .nav-link:hover,
+.menu-sipv .nav-link.activo { background: var(--rojo-audi); color: #fff; }
+.menu-sipv .nav-link:hover i,
+.menu-sipv .nav-link.activo i { color: #fff; }
+
+/* PDF: al imprimir se ocultan botones, flechas y buscador */
+@media print {
+  .btn-menu, .btn-nav, .btn-flecha, #buscador, .offcanvas { display: none !important; }
+  .linea, .inicio { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sipv-nav, .croquis-encabezado, .pildora, .chip, .pin,
+  .bg-corriente, .bg-porvencer, .bg-vencido, .bg-sinfecha {
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .tarjeta-lista { max-height: none; overflow: visible; }
+  .col-lg-8, .col-lg-4 { width: 100%; }
+}
+
+@media (max-width: 576px) {
+  .croquis-caja { padding: 3.5rem .5rem 1rem; }
+  .btn-flecha { width: 34px; height: 34px; }
+}

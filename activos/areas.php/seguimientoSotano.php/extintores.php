@@ -210,37 +210,514 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
 
-    <!-- ESTILOS -->
+    <!-- ESTILOS (MISMO DISEÑO DEL DASHBOARD DE ACTIVOS) -->
     <style>
+
+        /* ==========================================================
+           FONDO BLANCO · BARRA NEGRA · LETRAS NEGRAS
+           Rojo Audi #bb0a21 como color de acento
+           ========================================================== */
+
+        :root {
+            --audi-rojo: #bb0a21;
+            --audi-rojo-claro: #d40f28;
+            --negro: #111111;
+            --linea: #e3e6ec;
+            --tenue: #6c757d;
+        }
 
         body {
             padding-top: 100px;
+            background-color: #ffffff;
+            color: var(--negro);
+            font-family: 'Segoe UI', Arial, sans-serif;
         }
 
         .contenedor-metricas {
-            padding-left: 20px;
-            padding-right: 20px;
+            padding-left: 24px;
+            padding-right: 24px;
         }
 
-        @media (max-width: 768px) {
+        .text-muted {
+            color: var(--tenue) !important;
+        }
 
-            body {
-                padding-top: 90px;
-            }
 
-            .contenedor-metricas {
-                padding-left: 12px;
-                padding-right: 12px;
-            }
+        /* ==========================================================
+           BARRA SUPERIOR (NEGRA, LETRAS BLANCAS)
+           ========================================================== */
 
+        .navbar {
+            background: #0b0b0d !important;
+            border-bottom: 3px solid var(--audi-rojo);
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25) !important;
+            min-height: 76px;
+        }
+
+        .navbar .border-start {
+            border-color: rgba(255, 255, 255, 0.3) !important;
+        }
+
+        .navbar .titulo-audi {
+            color: #ffffff;
+            font-weight: 800;
+            font-size: 1.2rem;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+        }
+
+        .navbar .subtitulo-audi {
+            color: #d5d7dd;
+            font-size: 0.8rem;
+        }
+
+        /* BOTÓN HAMBURGUESA */
+
+        .btn-menu {
+            width: 48px;
+            height: 48px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background-color: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
+            font-size: 1.25rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .btn-menu:hover {
+            background-color: var(--audi-rojo);
+            border-color: var(--audi-rojo);
+            transform: scale(1.05);
+        }
+
+        .btn-menu:focus {
+            outline: none;
+            box-shadow: 0 0 0 0.2rem rgba(187, 10, 33, 0.4);
+        }
+
+
+        /* ==========================================================
+           MENÚ LATERAL (NEGRO, LETRAS BLANCAS)
+           ========================================================== */
+
+        .menu-lateral {
+            width: 310px !important;
+            background: #0b0b0d !important;
+            color: #ffffff;
+            border-right: 4px solid var(--audi-rojo);
+        }
+
+        .menu-lateral .offcanvas-header {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+            padding: 22px 20px;
+            align-items: flex-start;
+        }
+
+        .menu-lateral .btn-close {
+            filter: invert(1);
+            opacity: 0.8;
+        }
+
+        .menu-marca {
+            margin: 0;
+            font-size: 2rem;
+            font-weight: 900;
+            letter-spacing: 3px;
+            line-height: 1;
+            color: var(--audi-rojo);
+        }
+
+        .menu-submarca {
+            margin: 8px 0 0;
+            font-size: 0.85rem;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            color: #ffffff;
+        }
+
+        .menu-detalle {
+            font-size: 0.75rem;
+            color: #b5b8c0;
+        }
+
+        .menu-titulo {
+            margin: 6px 8px 10px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            text-transform: uppercase;
+            color: #8d909a;
+        }
+
+        .menu-link {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 13px 16px;
+            margin-bottom: 6px;
+            border-radius: 12px;
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 600;
+            transition: background-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .menu-link i {
+            width: 22px;
+            text-align: center;
+            color: var(--audi-rojo);
+        }
+
+        .menu-link:hover {
+            background-color: rgba(187, 10, 33, 0.3);
+            color: #ffffff;
+            transform: translateX(4px);
+        }
+
+        .menu-link.activo {
+            background-color: var(--audi-rojo);
+            color: #ffffff;
+        }
+
+        .menu-link.activo i {
+            color: #ffffff;
+        }
+
+
+        /* ==========================================================
+           TARJETAS
+           ========================================================== */
+
+        .card {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: 1.5px solid var(--negro);
+            border-radius: 16px;
+        }
+
+        .card.shadow-sm {
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08) !important;
+        }
+
+        /* TARJETAS DE MÉTRICAS (línea de color arriba) */
+
+        .card.border-start {
+            border: 1.5px solid var(--negro) !important;
+            border-top: 5px solid var(--negro) !important;
+            padding: 0.55rem 1rem !important;
+            border-radius: 14px;
+        }
+
+        .card.border-start small {
+            color: var(--negro) !important;
+            font-size: 0.78rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .card.border-start h3 {
+            color: var(--negro) !important;
+            font-size: 1.5rem;
+            font-weight: 800 !important;
+            line-height: 1.2;
+        }
+
+
+        /* ==========================================================
+           TÍTULO "ACTIVOS" Y BOTÓN AGREGAR
+           ========================================================== */
+
+        .contenedor-metricas.d-flex h5 {
+            font-weight: 800;
+            font-size: 1.3rem;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            color: var(--negro);
+            border-left: 5px solid var(--audi-rojo);
+            padding-left: 14px;
+            margin-bottom: 0;
+        }
+
+        .btn-primary {
+            background-color: var(--audi-rojo);
+            border: none;
+            border-radius: 10px;
+            font-weight: 700;
+            padding: 10px 24px;
+            color: #ffffff;
+        }
+
+        .btn-primary:hover,
+        .btn-primary:focus {
+            background-color: var(--audi-rojo-claro);
+            color: #ffffff;
+        }
+
+
+        /* ==========================================================
+           TARJETA DE LA TABLA
+           ========================================================== */
+
+        .card-header {
+            background-color: #ffffff !important;
+            border-bottom: 3px solid var(--audi-rojo);
+            border-radius: 16px 16px 0 0 !important;
+            padding: 18px 22px;
+            color: var(--negro);
+        }
+
+        .card-header h5 {
+            font-weight: 800;
+            color: var(--negro);
+        }
+
+        .card-header .text-primary {
+            color: var(--audi-rojo) !important;
+        }
+
+        /* BUSCADOR Y FILTRO */
+
+        .form-control,
+        .form-select {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: 1px solid #ced4da;
+            border-radius: 12px;
+            padding: 10px 16px;
+        }
+
+        .form-control::placeholder {
+            color: #8a8f98;
+        }
+
+        .form-control:focus,
+        .form-select:focus {
+            background-color: #ffffff;
+            color: var(--negro);
+            border-color: var(--audi-rojo);
+            box-shadow: 0 0 0 0.2rem rgba(187, 10, 33, 0.15);
+        }
+
+
+        /* ==========================================================
+           TABLA
+           ========================================================== */
+
+        .table {
+            background-color: #ffffff;
+            color: var(--negro);
+            border-color: var(--linea);
+            margin-bottom: 0;
+        }
+
+        .table thead th {
+            background-color: #f1f3f6;
+            color: var(--negro);
+            border-color: var(--linea);
+            border-bottom: 2px solid var(--audi-rojo);
+            font-weight: 800;
+            text-transform: uppercase;
+            font-size: 0.78rem;
+            letter-spacing: 0.8px;
+            vertical-align: middle;
+            padding: 14px 18px;
+        }
+
+        .table thead th:first-child {
+            border-top-left-radius: 10px;
+        }
+
+        .table thead th:last-child {
+            border-top-right-radius: 10px;
+        }
+
+        .table tbody td {
+            padding: 15px 18px;
+            border-color: var(--linea);
+            color: var(--negro);
+        }
+
+        .table tbody td:first-child {
+            font-weight: 800;
+        }
+
+        .table-hover > tbody > tr:hover > * {
+            --bs-table-accent-bg: rgba(187, 10, 33, 0.07);
+            color: var(--negro);
+        }
+
+
+        /* ==========================================================
+           BOTONES DE ACCIONES
+           ========================================================== */
+
+        .table .btn-sm {
+            border-radius: 10px;
+            padding: 5px 14px;
+            font-weight: 700;
+        }
+
+        /* Ver */
+        .btn-outline-primary {
+            color: var(--negro);
+            border-color: var(--negro);
+        }
+
+        .btn-outline-primary:hover {
+            background-color: var(--negro);
+            border-color: var(--negro);
+            color: #ffffff;
+        }
+
+        /* QR */
+        .btn-outline-dark {
+            color: var(--negro);
+            border-color: #9aa0aa;
+        }
+
+        .btn-outline-dark:hover {
+            background-color: #9aa0aa;
+            border-color: #9aa0aa;
+            color: #ffffff;
+        }
+
+        /* Eliminar */
+        .btn-outline-danger {
+            color: var(--audi-rojo);
+            border-color: var(--audi-rojo);
+        }
+
+        .btn-outline-danger:hover {
+            background-color: var(--audi-rojo);
+            border-color: var(--audi-rojo);
+            color: #ffffff;
+        }
+
+
+        /* ==========================================================
+           ESTADOS
+           ========================================================== */
+
+        .badge {
+            border-radius: 10px;
+            padding: 8px 14px;
+            font-weight: 700;
+            font-size: 0.8rem;
+        }
+
+        .badge.bg-success {
+            background-color: #dff3e8 !important;
+            color: #0f5132 !important;
+            border: 1px solid #a9dcc0;
+        }
+
+        .badge.bg-warning {
+            background-color: #fff3cd !important;
+            color: #664d03 !important;
+            border: 1px solid #f1d98a;
+        }
+
+        .badge.bg-danger {
+            background-color: #fbe0e3 !important;
+            color: #8f0719 !important;
+            border: 1px solid #efa8b0;
+        }
+
+        .badge.bg-secondary {
+            background-color: #e9ecef !important;
+            color: #343a40 !important;
+            border: 1px solid #ced4da;
+        }
+
+
+        /* ==========================================================
+           ALERTAS
+           ========================================================== */
+
+        .alert {
+            border-radius: 12px;
+            color: var(--negro);
+        }
+
+
+        /* ==========================================================
+           MODALES
+           ========================================================== */
+
+        .modal-content {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: none;
+            border-radius: 16px;
+            overflow: hidden;
+        }
+
+        .modal-header {
+            background-color: #0b0b0d;
+            color: #ffffff;
+            border-bottom: 3px solid var(--audi-rojo);
+        }
+
+        .modal-header .btn-close {
+            filter: invert(1);
+        }
+
+        .modal-title {
+            font-weight: 700;
+        }
+
+        .modal-header .text-danger {
+            color: #ffffff !important;
+        }
+
+        .modal-footer {
+            background-color: #f4f5f7;
+            border-top: 1px solid var(--linea);
+        }
+
+        .modal-footer .btn {
+            border-radius: 10px;
+            padding: 7px 22px;
+            font-weight: 700;
+        }
+
+        .btn-secondary {
+            background-color: #555a63;
+            border-color: #555a63;
+        }
+
+        .btn-secondary:hover {
+            background-color: var(--negro);
+            border-color: var(--negro);
+        }
+
+        .btn-danger {
+            background-color: var(--audi-rojo);
+            border-color: var(--audi-rojo);
+        }
+
+        .btn-danger:hover {
+            background-color: var(--audi-rojo-claro);
+            border-color: var(--audi-rojo-claro);
         }
 
         /* CONTENEDOR DEL QR */
+
         #contenedorQR {
             display: flex;
             justify-content: center;
             align-items: center;
-            padding: 20px;
+            background-color: #ffffff;
+            border: 1px solid var(--linea);
+            border-radius: 14px;
+            padding: 16px;
+            width: fit-content;
+            margin: 0 auto;
         }
 
         #contenedorQR img {
@@ -249,9 +726,28 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
         }
 
         .folio-qr {
-            font-weight: bold;
+            font-weight: 800;
             font-size: 18px;
             margin-bottom: 15px;
+            color: var(--negro);
+        }
+
+
+        /* ==========================================================
+           RESPONSIVE
+           ========================================================== */
+
+        @media (max-width: 768px) {
+
+            body {
+                padding-top: 92px;
+            }
+
+            .contenedor-metricas {
+                padding-left: 12px;
+                padding-right: 12px;
+            }
+
         }
 
     </style>
@@ -266,33 +762,113 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
          NAVBAR
          ===================================================== -->
 
-    <nav class="navbar navbar-light bg-light shadow-sm fixed-top">
+    <nav class="navbar navbar-dark fixed-top">
 
         <div class="container-fluid">
 
-            <div class="border-start ps-3">
+            <div class="d-flex align-items-center gap-3">
 
-                <h6 class="mb-0 titulo-audi">
-                    Sótano
-                </h6>
-
-            </div>
-
-            <div class="ms-auto d-flex align-items-center gap-2">
-
-                <a
-                    href="../../areas.php/sotano.php"
-                    class="btn btn-outline-danger"
+                <!-- BOTÓN HAMBURGUESA -->
+                <button
+                    class="btn-menu"
+                    type="button"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#menuLateral"
+                    aria-controls="menuLateral"
+                    aria-label="Abrir menú"
                 >
-                    <i class="fas fa-arrow-left me-1"></i>
-                    Volver
-                </a>
+                    <i class="fas fa-bars"></i>
+                </button>
+
+                <div class="border-start ps-3">
+
+                    <h6 class="mb-0 titulo-audi">
+                        Sótano
+                    </h6>
+
+                    <small class="subtitulo-audi">
+                        Extintores
+                    </small>
+
+                </div>
 
             </div>
 
         </div>
 
     </nav>
+
+
+
+    <!-- =====================================================
+         MENÚ LATERAL (BOTÓN HAMBURGUESA)
+         ===================================================== -->
+
+    <div
+        class="offcanvas offcanvas-start menu-lateral"
+        tabindex="-1"
+        id="menuLateral"
+        aria-labelledby="menuLateralTitulo"
+    >
+
+        <div class="offcanvas-header">
+
+            <div>
+
+                <h5 class="menu-marca" id="menuLateralTitulo">SIPV</h5>
+
+                <p class="menu-submarca">Audi Center Insurgentes</p>
+
+                <span class="menu-detalle">
+                    Sistema Inteligente de Prevención y Verificación
+                </span>
+
+            </div>
+
+            <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="offcanvas"
+                aria-label="Cerrar"
+            ></button>
+
+        </div>
+
+
+        <div class="offcanvas-body">
+
+            <div class="menu-titulo">Navegación</div>
+
+            <a href="../../areas.php/sotano.php" class="menu-link">
+                <i class="fas fa-arrow-left"></i>
+                Volver al Sótano
+            </a>
+
+            <a href="#" class="menu-link activo">
+                <i class="fas fa-fire-extinguisher"></i>
+                Extintores del Sótano
+            </a>
+
+            <div class="menu-titulo mt-4">Módulos</div>
+
+            <a href="../../../alertas/alertas.php" class="menu-link">
+                <i class="fas fa-bell"></i>
+                Centro de alertas
+            </a>
+
+            <a href="../../../calendario/index.html" class="menu-link">
+                <i class="fas fa-calendar-alt"></i>
+                Calendario
+            </a>
+
+            <a href="../../../documentos/documentos.php" class="menu-link">
+                <i class="fas fa-file-alt"></i>
+                Documentos
+            </a>
+
+        </div>
+
+    </div>
 
 
 
@@ -396,7 +972,7 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
          ENCABEZADO ACTIVOS + BOTÓN AGREGAR
          ===================================================== -->
 
-    <div class="container d-flex justify-content-between align-items-center mt-1 pt-3">
+    <div class="container-fluid contenedor-metricas d-flex justify-content-between align-items-center mt-1 pt-3">
 
         <h5>ACTIVOS</h5>
 
@@ -416,7 +992,7 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
          TABLA DE EXTINTORES
          ===================================================== -->
 
-    <div class="container-fluid">
+    <div class="container-fluid contenedor-metricas">
 
         <div class="row g-4 mt-1">
 

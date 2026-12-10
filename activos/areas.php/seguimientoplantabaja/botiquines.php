@@ -1,6 +1,6 @@
 <?php
 /* ==========================================================
-   SIPV — BOTIQUINES DEL SÓTANO
+   SIPV — BOTIQUINES DE PLANTA BAJA
    ========================================================== */
 
 require_once __DIR__ . '/../../../clases/conexion.php';
@@ -75,7 +75,16 @@ function fechaValida($fecha)
 
     $d = DateTime::createFromFormat('!Y-m-d', $fecha);
 
-    return $d && $d->format('Y-m-d') === $fecha;
+    // Verificar que la fecha sea válida y esté escrita como YYYY-MM-DD.
+    if (!$d || $d->format('Y-m-d') !== $fecha) {
+        return false;
+    }
+
+    // Permitir fechas únicamente desde 2026 hasta el 31/12/2030.
+    $fechaMinima = new DateTime('2026-01-01');
+    $fechaMaxima = new DateTime('2030-12-31');
+
+    return $d >= $fechaMinima && $d <= $fechaMaxima;
 }
 
 function redirigirDetalle($idBotiquin, $mensaje)
@@ -89,6 +98,15 @@ function redirigirDetalle($idBotiquin, $mensaje)
             'msg' => $mensaje
         ])
     );
+
+    exit;
+}
+
+function redirigirLista($mensaje)
+{
+    $ruta = strtok($_SERVER['REQUEST_URI'], '?');
+
+    header('Location: ' . $ruta . '?' . http_build_query(['msg' => $mensaje]));
 
     exit;
 }
@@ -109,7 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirigirDetalle($idBot, 'error');
     }
 
-    // Verificar que el botiquín exista y pertenezca al Planta Baja.
+    // Verificar que el botiquín exista y pertenezca a Planta Baja.
     $verifica = pg_query_params(
         $conexion,
         "SELECT 1
@@ -215,6 +233,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         );
 
         redirigirDetalle($idBot, $resultado ? 'eliminado' : 'error');
+    }
+
+    /* ELIMINAR BOTIQUÍN (junto con sus medicamentos) */
+
+    if ($accion === 'eliminar_botiquin') {
+
+        pg_query($conexion, 'BEGIN');
+
+        $okMeds = pg_query_params(
+            $conexion,
+            "DELETE FROM public.tb_medicamentos
+             WHERE id_botiquin = $1",
+            [$idBot]
+        );
+
+        $okBot = pg_query_params(
+            $conexion,
+            "DELETE FROM public.tb_botiquines
+             WHERE id_botiquin = $1",
+            [$idBot]
+        );
+
+        if ($okMeds && $okBot) {
+            pg_query($conexion, 'COMMIT');
+            redirigirLista('botiquin_eliminado');
+        }
+
+        pg_query($conexion, 'ROLLBACK');
+        redirigirLista('error');
     }
 
     /* REGISTRAR REVISIÓN */
@@ -326,7 +373,7 @@ if ($modoDetalle) {
 }
 
 /* ==========================================================
-   CONTEOS DE BOTIQUINES DEL SÓTANO
+   CONTEOS DE BOTIQUINES DE PLANTA BAJA
    ========================================================== */
 
 $sqlConteos = "
@@ -434,7 +481,7 @@ if ($resultadoAlertas) {
 }
 
 /* ==========================================================
-   LISTA DE BOTIQUINES DEL SÓTANO
+   LISTA DE BOTIQUINES DE PLANTA BAJA
    ========================================================== */
 
 $sqlBotiquines = "
@@ -466,6 +513,7 @@ $mensajes = [
         'Revisión registrada. La próxima revisión quedó a ' .
         DIAS_REVISION . ' días.'
     ],
+    'botiquin_eliminado' => ['success', 'Botiquín eliminado correctamente.'],
     'invalido' => [
         'warning',
         'Datos incompletos o no válidos. Revisa el formulario.'
@@ -495,8 +543,26 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
     >
 
     <style>
+
+        /* ==========================================================
+           FONDO BLANCO · BARRA NEGRA · LETRAS NEGRAS
+           Rojo Audi #bb0a21 como color de acento
+           (mismo diseño que extintores)
+           ========================================================== */
+
+        :root {
+            --audi-rojo: #bb0a21;
+            --audi-rojo-claro: #d40f28;
+            --negro: #111111;
+            --linea: #e3e6ec;
+            --tenue: #6c757d;
+        }
+
         body {
             padding-top: 100px;
+            background-color: #ffffff;
+            color: var(--negro);
+            font-family: 'Segoe UI', Arial, sans-serif;
         }
 
         .contenedor-metricas {
@@ -507,7 +573,7 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
         @media (max-width: 768px) {
 
             body {
-                padding-top: 90px;
+                padding-top: 92px;
             }
 
             .contenedor-metricas {
@@ -517,9 +583,522 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
 
         }
 
+        .text-muted {
+            color: var(--tenue) !important;
+        }
+
+
+        /* ==========================================================
+           BARRA SUPERIOR (NEGRA, LETRAS BLANCAS)
+           ========================================================== */
+
+        .navbar {
+            background: #0b0b0d !important;
+            border-bottom: 3px solid var(--audi-rojo);
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25) !important;
+            min-height: 76px;
+        }
+
+        .navbar .border-start {
+            border-color: rgba(255, 255, 255, 0.3) !important;
+        }
+
+        .navbar .titulo-audi {
+            color: #ffffff;
+            font-weight: 800;
+            font-size: 1.2rem;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+        }
+
+        .navbar .subtitulo-audi {
+            color: #d5d7dd;
+            font-size: 0.8rem;
+        }
+
+        /* BOTÓN HAMBURGUESA */
+
+        .btn-menu {
+            width: 48px;
+            height: 48px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background-color: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .btn-menu:hover {
+            background-color: var(--audi-rojo);
+            border-color: var(--audi-rojo);
+            transform: scale(1.05);
+        }
+
+        .btn-menu:focus {
+            outline: none;
+            box-shadow: 0 0 0 0.2rem rgba(187, 10, 33, 0.4);
+        }
+
+
+        /* ==========================================================
+           MENÚ LATERAL (NEGRO, LETRAS BLANCAS)
+           ========================================================== */
+
+        .menu-lateral {
+            width: 310px !important;
+            background: #0b0b0d !important;
+            color: #ffffff;
+            border-right: 4px solid var(--audi-rojo);
+        }
+
+        .menu-lateral .offcanvas-header {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+            padding: 22px 20px;
+            align-items: flex-start;
+        }
+
+        .menu-lateral .btn-close {
+            filter: invert(1);
+            opacity: 0.8;
+        }
+
+        .menu-marca {
+            margin: 0;
+            font-size: 2rem;
+            font-weight: 900;
+            letter-spacing: 3px;
+            line-height: 1;
+            color: var(--audi-rojo);
+        }
+
+        .menu-submarca {
+            margin: 8px 0 0;
+            font-size: 0.85rem;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            color: #ffffff;
+        }
+
+        .menu-detalle {
+            font-size: 0.75rem;
+            color: #b5b8c0;
+        }
+
+        .menu-titulo {
+            margin: 6px 8px 10px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            text-transform: uppercase;
+            color: #8d909a;
+        }
+
+        .menu-link {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 13px 16px;
+            margin-bottom: 6px;
+            border-radius: 12px;
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 600;
+            transition: background-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .menu-link i {
+            width: 22px;
+            text-align: center;
+            color: var(--audi-rojo);
+        }
+
+        .menu-link:hover {
+            background-color: rgba(187, 10, 33, 0.3);
+            color: #ffffff;
+            transform: translateX(4px);
+        }
+
+        .menu-link.activo {
+            background-color: var(--audi-rojo);
+            color: #ffffff;
+        }
+
+        .menu-link.activo i {
+            color: #ffffff;
+        }
+
+
+        /* ==========================================================
+           TARJETAS
+           ========================================================== */
+
+        .card {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: 1.5px solid var(--negro);
+            border-radius: 16px;
+        }
+
+        .card.shadow-sm {
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08) !important;
+        }
+
         .card-header {
             font-weight: 600;
         }
+
+        /* TARJETAS DE MÉTRICAS (línea negra gruesa arriba) */
+
+        .card.border-start {
+            border: 1.5px solid var(--negro) !important;
+            border-top: 5px solid var(--negro) !important;
+            padding: 0.55rem 1rem !important;
+            border-radius: 14px;
+        }
+
+        .card.border-start small {
+            color: var(--negro) !important;
+            font-size: 0.78rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .card.border-start h3 {
+            color: var(--negro) !important;
+            font-size: 1.5rem;
+            font-weight: 800 !important;
+            line-height: 1.2;
+        }
+
+
+        /* ==========================================================
+           TÍTULO "ACTIVOS" Y BOTONES
+           ========================================================== */
+
+        .titulo-activos {
+            font-weight: 800;
+            font-size: 1.3rem;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            color: var(--negro);
+            border-left: 5px solid var(--audi-rojo);
+            padding-left: 14px;
+            margin-bottom: 0;
+        }
+
+        .botiquin-titulo {
+            font-weight: 800;
+            color: var(--negro);
+        }
+
+        .btn-primary {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: var(--audi-rojo);
+            --bs-btn-border-color: var(--audi-rojo);
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: var(--audi-rojo-claro);
+            --bs-btn-hover-border-color: var(--audi-rojo-claro);
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #8f0719;
+            --bs-btn-active-border-color: #8f0719;
+            --bs-btn-focus-shadow-rgb: 187, 10, 33;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+        .btn-success {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: #111111;
+            --bs-btn-border-color: #111111;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #333333;
+            --bs-btn-hover-border-color: #333333;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #000000;
+            --bs-btn-active-border-color: #000000;
+            --bs-btn-focus-shadow-rgb: 17, 17, 17;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+        .btn-secondary {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: #555a63;
+            --bs-btn-border-color: #555a63;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #111111;
+            --bs-btn-hover-border-color: #111111;
+            --bs-btn-active-bg: #000000;
+            --bs-btn-active-border-color: #000000;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+        .btn-danger {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: var(--audi-rojo);
+            --bs-btn-border-color: var(--audi-rojo);
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: var(--audi-rojo-claro);
+            --bs-btn-hover-border-color: var(--audi-rojo-claro);
+            --bs-btn-active-bg: #8f0719;
+            --bs-btn-active-border-color: #8f0719;
+            --bs-btn-focus-shadow-rgb: 187, 10, 33;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+
+        /* ==========================================================
+           ENCABEZADO DE TARJETAS
+           ========================================================== */
+
+        .card-header {
+            background-color: #ffffff !important;
+            border-bottom: 3px solid var(--audi-rojo);
+            border-radius: 14px 14px 0 0 !important;
+            padding: 16px 22px;
+            color: var(--negro);
+        }
+
+        .card-header h5 {
+            font-weight: 800;
+            color: var(--negro);
+        }
+
+        .card-header .text-primary,
+        .card-header i {
+            color: var(--audi-rojo) !important;
+        }
+
+        /* BUSCADOR Y FILTRO */
+
+        .form-control,
+        .form-select {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: 1px solid #ced4da;
+            border-radius: 12px;
+            padding: 10px 16px;
+        }
+
+        .form-control::placeholder {
+            color: #8a8f98;
+        }
+
+        .form-control:focus,
+        .form-select:focus {
+            background-color: #ffffff;
+            color: var(--negro);
+            border-color: var(--audi-rojo);
+            box-shadow: 0 0 0 0.2rem rgba(187, 10, 33, 0.15);
+        }
+
+
+        /* ==========================================================
+           TABLAS
+           ========================================================== */
+
+        .table {
+            --bs-table-bg: #ffffff;
+            --bs-table-border-color: var(--linea);
+            --bs-table-hover-bg: rgba(187, 10, 33, 0.07);
+            --bs-table-hover-color: var(--negro);
+            color: var(--negro);
+            margin-bottom: 0;
+        }
+
+        .table thead th {
+            background-color: #f1f3f6;
+            color: var(--negro);
+            border-color: var(--linea);
+            border-bottom: 2px solid var(--audi-rojo);
+            font-weight: 800;
+            text-transform: uppercase;
+            font-size: 0.78rem;
+            letter-spacing: 0.8px;
+            vertical-align: middle;
+            padding: 14px 18px;
+        }
+
+        .table tbody td {
+            padding: 15px 18px;
+            border-color: var(--linea);
+            color: var(--negro);
+        }
+
+        .table tbody td:first-child {
+            font-weight: 700;
+        }
+
+        .fila-caducada > td {
+            background-color: #fdf0f1 !important;
+        }
+
+        .fila-por-caducar > td {
+            background-color: #fffaf0 !important;
+        }
+
+
+        /* ==========================================================
+           BOTONES DE ACCIONES
+           ========================================================== */
+
+        .table .btn-sm {
+            border-radius: 10px;
+            padding: 5px 14px;
+            font-weight: 700;
+        }
+
+        /* Ver / Editar */
+        .btn-outline-primary {
+            --bs-btn-color: #111111;
+            --bs-btn-border-color: #111111;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #111111;
+            --bs-btn-hover-border-color: #111111;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #000000;
+            --bs-btn-active-border-color: #000000;
+            --bs-btn-focus-shadow-rgb: 17, 17, 17;
+        }
+
+        /* QR */
+        .btn-outline-dark {
+            --bs-btn-color: #111111;
+            --bs-btn-border-color: #9aa0aa;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #9aa0aa;
+            --bs-btn-hover-border-color: #9aa0aa;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #6c757d;
+            --bs-btn-active-border-color: #6c757d;
+        }
+
+        /* Eliminar */
+        .btn-outline-danger {
+            --bs-btn-color: #bb0a21;
+            --bs-btn-border-color: #bb0a21;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #bb0a21;
+            --bs-btn-hover-border-color: #bb0a21;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #8f0719;
+            --bs-btn-active-border-color: #8f0719;
+            --bs-btn-focus-shadow-rgb: 187, 10, 33;
+        }
+
+
+        /* ==========================================================
+           ESTADOS
+           ========================================================== */
+
+        .badge {
+            border-radius: 10px;
+            padding: 8px 14px;
+            font-weight: 700;
+            font-size: 0.8rem;
+        }
+
+        .badge.bg-success {
+            background-color: #dff3e8 !important;
+            color: #0f5132 !important;
+            border: 1px solid #a9dcc0;
+        }
+
+        .badge.bg-warning {
+            background-color: #fff3cd !important;
+            color: #664d03 !important;
+            border: 1px solid #f1d98a;
+        }
+
+        .badge.bg-danger {
+            background-color: #fbe0e3 !important;
+            color: #8f0719 !important;
+            border: 1px solid #efa8b0;
+        }
+
+        .badge.bg-secondary {
+            background-color: #e9ecef !important;
+            color: #343a40 !important;
+            border: 1px solid #ced4da;
+        }
+
+        /* Estados de los medicamentos */
+
+        .medicamento-vigente {
+            background-color: #d1e7dd !important;
+            color: #0f5132 !important;
+        }
+
+        .medicamento-proximo {
+            background-color: #fff3cd !important;
+            color: #664d03 !important;
+        }
+
+        .medicamento-caducado {
+            background-color: #f8d7da !important;
+            color: #842029 !important;
+        }
+
+        .badge-estado {
+            padding: 7px 12px;
+            border-radius: 20px;
+        }
+
+
+        /* ==========================================================
+           ALERTAS
+           ========================================================== */
+
+        .alert {
+            border-radius: 12px;
+            color: var(--negro);
+        }
+
+
+        /* ==========================================================
+           MODALES
+           ========================================================== */
+
+        .modal-content {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: none;
+            border-radius: 16px;
+            overflow: hidden;
+        }
+
+        .modal-header {
+            background-color: #0b0b0d;
+            color: #ffffff;
+            border-bottom: 3px solid var(--audi-rojo);
+        }
+
+        .modal-header .btn-close {
+            filter: invert(1);
+        }
+
+        .modal-title {
+            font-weight: 700;
+        }
+
+        .modal-footer {
+            background-color: #f4f5f7;
+            border-top: 1px solid var(--linea);
+        }
+
+        .modal-footer .btn {
+            padding: 7px 22px;
+        }
+
+        /* QR */
 
         .qr-container {
             display: flex;
@@ -538,37 +1117,6 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
             box-sizing: content-box;
         }
 
-        .botiquin-titulo {
-            font-weight: 700;
-        }
-
-        .medicamento-vigente {
-            background-color: #d1e7dd;
-            color: #0f5132;
-        }
-
-        .medicamento-proximo {
-            background-color: #fff3cd;
-            color: #664d03;
-        }
-
-        .medicamento-caducado {
-            background-color: #f8d7da;
-            color: #842029;
-        }
-
-        .badge-estado {
-            padding: 7px 12px;
-            border-radius: 20px;
-        }
-
-        .fila-caducada > td {
-            background-color: #fdf0f1 !important;
-        }
-
-        .fila-por-caducar > td {
-            background-color: #fffaf0 !important;
-        }
     </style>
 </head>
 
@@ -578,31 +1126,112 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
         NAVBAR
         ===================================================== -->
 
-    <nav class="navbar navbar-light bg-light shadow-sm fixed-top">
+    <nav class="navbar navbar-dark fixed-top">
 
         <div class="container-fluid">
 
-            <div class="border-start ps-3">
-                <h6 class="mb-0 titulo-audi">
-                    Planta Baja
-                </h6>
-            </div>
+            <div class="d-flex align-items-center gap-3">
 
-            <div class="ms-auto d-flex align-items-center gap-2">
-
-                <a
-                    href="../../areas.php/plantaBaja.php"
-                    class="btn btn-outline-danger"
+                <!-- BOTÓN HAMBURGUESA -->
+                <button
+                    class="btn-menu"
+                    type="button"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#menuLateral"
+                    aria-controls="menuLateral"
+                    aria-label="Abrir menú"
                 >
-                    <i class="bi bi-arrow-left me-1"></i>
-                    Volver
-                </a>
+                    <i class="bi bi-list"></i>
+                </button>
+
+                <div class="border-start ps-3">
+
+                    <h6 class="mb-0 titulo-audi">
+                        Planta Baja
+                    </h6>
+
+                    <small class="subtitulo-audi">
+                        Botiquines
+                    </small>
+
+                </div>
 
             </div>
 
         </div>
 
     </nav>
+
+
+    <!-- =====================================================
+        MENÚ LATERAL (BOTÓN HAMBURGUESA)
+        ===================================================== -->
+
+    <div
+        class="offcanvas offcanvas-start menu-lateral"
+        tabindex="-1"
+        id="menuLateral"
+        aria-labelledby="menuLateralTitulo"
+    >
+
+        <div class="offcanvas-header">
+
+            <div>
+
+                <h5 class="menu-marca" id="menuLateralTitulo">SIPV</h5>
+
+                <p class="menu-submarca">Audi Center Insurgentes</p>
+
+                <span class="menu-detalle">
+                    Sistema Inteligente de Prevención y Verificación
+                </span>
+
+            </div>
+
+            <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="offcanvas"
+                aria-label="Cerrar"
+            ></button>
+
+        </div>
+
+
+        <div class="offcanvas-body">
+
+            <div class="menu-titulo">Navegación</div>
+
+            <a href="../../areas.php/plantaBaja.php" class="menu-link">
+                <i class="bi bi-arrow-left"></i>
+                Volver a Planta Baja
+            </a>
+
+            <a href="<?php echo htmlspecialchars($rutaActual); ?>" class="menu-link activo">
+                <i class="bi bi-bandaid"></i>
+                Botiquines de Planta Baja
+            </a>
+
+            <div class="menu-titulo mt-4">Módulos</div>
+
+            <a href="../../../alertas/alertas.php" class="menu-link">
+                <i class="bi bi-bell"></i>
+                Centro de alertas
+            </a>
+
+            <a href="../../../calendario/index.html" class="menu-link">
+                <i class="bi bi-calendar3"></i>
+                Calendario
+            </a>
+
+            <a href="../../../documentos/documentos.php" class="menu-link">
+                <i class="bi bi-file-earmark-text"></i>
+                Documentos
+            </a>
+
+        </div>
+
+    </div>
 
 
 <div class="container-fluid contenedor-metricas">
@@ -634,31 +1263,9 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
                     <i class="bi bi-bandaid"></i>
                     Botiquín <?php echo htmlspecialchars($codigoBotiquin); ?>
                 </h2>
-                <p class="text-muted mb-0">Información del botiquín del Planta Baja</p>
+                <p class="text-muted mb-0">Información del botiquín de Planta Baja</p>
             </div>
 
-            <div class="d-flex gap-2">
-                <?php if ($puedeEditar): ?>
-                    <form method="post"
-                          onsubmit="return confirmarRevision(<?php echo count($medCaducados); ?>);">
-                        <input type="hidden" name="csrf" value="<?php echo htmlspecialchars($csrf); ?>">
-                        <input type="hidden" name="accion" value="aceptar_revision">
-                        <input type="hidden" name="id_botiquin"
-                               value="<?php echo (int) $botiquinDetalle['id_botiquin']; ?>">
-
-                        <button type="submit" class="btn btn-success">
-                            <i class="bi bi-check2-circle"></i>
-                            Aceptar revisión
-                        </button>
-                    </form>
-                <?php endif; ?>
-
-                <a href="<?php echo htmlspecialchars($rutaActual); ?>"
-                   class="btn btn-secondary">
-                    <i class="bi bi-arrow-left"></i>
-                    Regresar
-                </a>
-            </div>
         </div>
 
         <?php if ($diasRevision !== null && $diasRevision < 0): ?>
@@ -708,7 +1315,7 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
 
         <div class="row g-4">
 
-            <div class="col-lg-8">
+            <div class="col-12">
                 <div class="card shadow-sm">
                     <div class="card-header bg-white">
                         <i class="bi bi-info-circle"></i>
@@ -757,37 +1364,11 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
                                 <strong>Próxima revisión:</strong>
                                 <div><?php echo formatoFecha($botiquinDetalle['fecha_proxima_revision']); ?></div>
                             </div>
-
-                            <div class="col-12">
-                                <strong>Observaciones:</strong>
-                                <div class="mt-2 p-3 bg-light rounded">
-                                    <?php
-                                    echo !empty($botiquinDetalle['observaciones'])
-                                        ? nl2br(htmlspecialchars($botiquinDetalle['observaciones']))
-                                        : 'Sin observaciones registradas.';
-                                    ?>
-                                </div>
-                            </div>
-
                         </div>
                     </div>
                 </div>
             </div>
 
-            <div class="col-lg-4">
-                <div class="card shadow-sm h-100">
-                    <div class="card-header bg-white">
-                        <i class="bi bi-qr-code"></i>
-                        Identificador QR
-                    </div>
-
-                    <div class="card-body text-center">
-                        <div id="qrDetalle" class="qr-container"></div>
-                        <h5 class="mt-3"><?php echo htmlspecialchars($codigoBotiquin); ?></h5>
-                        <small class="text-muted">Código de identificación del botiquín</small>
-                    </div>
-                </div>
-            </div>
 
         </div>
 
@@ -936,40 +1517,35 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
         </div>
 
 
-        <div class="card shadow-sm mt-4">
-            <div class="card-header bg-white">
-                <i class="bi bi-clipboard-check"></i>
-                Estados de medicamentos
-            </div>
+        
 
-            <div class="card-body">
-                <div class="row g-3">
+        <!-- ======================================================
+             BOTONES AL FINAL DE LOS DETALLES DEL BOTIQUÍN
+             ====================================================== -->
+        <div class="d-flex justify-content-end align-items-center gap-2 flex-wrap mt-4 mb-4">
 
-                    <div class="col-md-4">
-                        <div class="p-3 rounded medicamento-vigente">
-                            <strong>Vigente</strong><br>
-                            <small>El medicamento está registrado como vigente.</small>
-                        </div>
-                    </div>
+            <?php if ($puedeEditar): ?>
+                <form method="post"
+                      class="m-0"
+                      onsubmit="return confirmarRevision(<?php echo count($medCaducados); ?>);">
 
-                    <div class="col-md-4">
-                        <div class="p-3 rounded medicamento-proximo">
-                            <strong>Próximo a caducar</strong><br>
-                            <small>Requiere seguimiento por su fecha de caducidad.</small>
-                        </div>
-                    </div>
+                    <input type="hidden" name="csrf" value="<?php echo htmlspecialchars($csrf); ?>">
+                    <input type="hidden" name="accion" value="aceptar_revision">
+                    <input type="hidden" name="id_botiquin" value="<?php echo (int) $botiquinDetalle['id_botiquin']; ?>">
 
-                    <div class="col-md-4">
-                        <div class="p-3 rounded medicamento-caducado">
-                            <strong>Caducado</strong><br>
-                            <small>El medicamento se encuentra registrado como caducado.</small>
-                        </div>
-                    </div>
+                    <button type="submit" class="btn btn-success">
+                        <i class="bi bi-check2-circle"></i>
+                        Aceptar revisión
+                    </button>
+                </form>
+            <?php endif; ?>
 
-                </div>
-            </div>
+            <a href="<?php echo htmlspecialchars($rutaActual); ?>" class="btn btn-secondary">
+                <i class="bi bi-arrow-left"></i>
+                Regresar
+            </a>
+
         </div>
-
 
         <?php if ($puedeEditar): ?>
 
@@ -1025,7 +1601,11 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
                             <div class="col-6">
                                 <label class="form-label" for="medCaducidad">Fecha de caducidad</label>
                                 <input type="date" class="form-control"
-                                       name="fecha_caducidad" id="medCaducidad" required>
+                                       name="fecha_caducidad" id="medCaducidad"
+                                       min="2026-01-01" max="2030-12-31" required>
+                                <small class="form-text text-muted">
+                                    Selecciona una fecha entre 2026 y 2030.
+                                </small>
                             </div>
 
                             <div class="col-6">
@@ -1099,7 +1679,7 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
 
         <div class="alert alert-danger">
             <h4><i class="bi bi-exclamation-triangle"></i> Botiquín no encontrado</h4>
-            <p>No se encontró el botiquín solicitado o no pertenece al Planta Baja.</p>
+            <p>No se encontró el botiquín solicitado o no pertenece a Planta Baja.</p>
             <a href="<?php echo htmlspecialchars($rutaActual); ?>" class="btn btn-secondary">
                 Regresar a botiquines
             </a>
@@ -1118,7 +1698,7 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
         <div class="alert alert-danger">
             <i class="bi bi-exclamation-triangle-fill"></i>
             Hay <strong><?php echo $totalCaducados; ?></strong>
-            medicamento(s) caducado(s) en los botiquines del Planta Baja.
+            medicamento(s) caducado(s) en los botiquines de Planta Baja.
         </div>
     <?php endif; ?>
 
@@ -1183,7 +1763,7 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
 
     <div class="d-flex justify-content-between align-items-center mt-1 pt-3">
 
-        <h5>ACTIVOS</h5>
+        <h5 class="titulo-activos">ACTIVOS</h5>
 
         <!-- Ajusta la ruta a tu archivo para agregar botiquines -->
         <a
@@ -1208,7 +1788,7 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
                 <div class="card-header bg-white">
                     <h5 class="mb-0">
                         <i class="bi bi-list-check me-2 text-primary"></i>
-                        Botiquines del Planta Baja
+                        Botiquines de Planta Baja
                     </h5>
                 </div>
 
@@ -1252,7 +1832,7 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
                                     <th>Próx. revisión</th>
                                     <th>Estado</th>
                                     <th>Medicamentos</th>
-                                    <th>Acciones</th>
+                                    <th class="text-center">Acciones</th>
                                 </tr>
                             </thead>
 
@@ -1360,6 +1940,20 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
                                                 QR
                                             </button>
 
+                                            <?php if ($puedeEditar): ?>
+                                            <button
+                                                type="button"
+                                                class="btn btn-outline-danger btn-sm"
+                                                title="Eliminar botiquín"
+                                                data-id="<?php echo $numeroBotiquin; ?>"
+                                                data-nombre="<?php echo htmlspecialchars($codigo, ENT_QUOTES, 'UTF-8'); ?>"
+                                                onclick="abrirModalEliminarBotiquin(this)"
+                                            >
+                                                <i class="bi bi-trash me-1"></i>
+                                                Eliminar
+                                            </button>
+                                            <?php endif; ?>
+
                                         </div>
 
                                     </td>
@@ -1376,7 +1970,7 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
 
                                 <tr data-estado="">
                                     <td colspan="7" class="text-center text-muted">
-                                        No hay botiquines registrados en el Planta Baja.
+                                        No hay botiquines registrados en Planta Baja.
                                     </td>
                                 </tr>
 
@@ -1429,6 +2023,46 @@ $rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
         </div>
     </div>
 </div>
+
+
+<?php if ($puedeEditar): ?>
+<!-- MODAL ELIMINAR BOTIQUÍN -->
+
+<div class="modal fade" id="modalEliminarBotiquin" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+
+        <form method="post" class="modal-content">
+
+            <input type="hidden" name="csrf" value="<?php echo htmlspecialchars($csrf); ?>">
+            <input type="hidden" name="accion" value="eliminar_botiquin">
+            <input type="hidden" name="id_botiquin" id="elimBotId" value="0">
+
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="bi bi-trash"></i>
+                    Eliminar botiquín
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+
+            <div class="modal-body">
+                ¿Seguro que quieres eliminar el botiquín
+                <strong id="elimBotNombre"></strong>?
+                También se eliminarán todos sus medicamentos.
+                Esta acción no se puede deshacer.
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                    Cancelar
+                </button>
+                <button type="submit" class="btn btn-danger">Eliminar</button>
+            </div>
+
+        </form>
+    </div>
+</div>
+<?php endif; ?>
 
 
 <!-- LIBRERÍAS -->
@@ -1589,6 +2223,24 @@ function abrirModalEliminar(boton) {
 
 
 /* ==========================================================
+   ELIMINAR BOTIQUÍN
+   ========================================================== */
+
+function abrirModalEliminarBotiquin(boton) {
+
+    const modalEl = document.getElementById('modalEliminarBotiquin');
+
+    if (!modalEl) return;
+
+    document.getElementById('elimBotId').value = boton.dataset.id;
+    document.getElementById('elimBotNombre').textContent =
+        boton.dataset.nombre;
+
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+}
+
+
+/* ==========================================================
    CONFIRMAR REVISIÓN
    ========================================================== */
 
@@ -1649,24 +2301,6 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('filtroEstado')
         ?.addEventListener('change', filtrarBotiquines);
 
-    // Si existe qrDetalle, estamos viendo el detalle del botiquín.
-    const contenedorDetalle = document.getElementById('qrDetalle');
-
-    if (contenedorDetalle) {
-
-        if (typeof QRCode === 'undefined') {
-            contenedorDetalle.textContent =
-                'No se pudo cargar la librería QR.';
-            return;
-        }
-
-        const parametros = new URLSearchParams(window.location.search);
-        const numero = parseInt(parametros.get('botiquin'), 10);
-
-        if (Number.isInteger(numero) && numero > 0) {
-            crearQR(contenedorDetalle, generarUrlBotiquin(numero));
-        }
-    }
 });
 </script>
 

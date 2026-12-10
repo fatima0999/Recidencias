@@ -9,18 +9,383 @@
     <!-- ========== ESTILOS ========== -->
     <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/4.0.0/css/bootstrap.min.css">
     <link rel="stylesheet" href="css/fullcalendar.min.css">
+    <link rel="stylesheet" href="../style.css">
+
+    <!-- ICONOS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
 
     <style>
-        /* Espacio para que el navbar fijo no tape el contenido */
+
+        /* =========================================
+           PALETA AUDI
+        ========================================= */
+        :root {
+            --audi-rojo: #BB0A30;
+            --audi-grafito: #1f1f23;
+            --audi-gris: #f4f6f9;
+        }
+
         body {
-            padding-top: 70px;
+            padding-top: 85px;
+            background-color: var(--audi-gris);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        /* =========================================
+           NAVBAR
+        ========================================= */
+        .barra-sirev {
+            background-color: var(--audi-grafito) !important;
+            border-bottom: 4px solid var(--audi-rojo) !important;
+            z-index: 1000;
+        }
+
+        .barra-sirev .logo-sipv {
+            font-size: 2rem;
+            font-weight: 800;
+            color: var(--audi-rojo) !important;
+            letter-spacing: 2px;
+        }
+
+        .barra-sirev .titulo-audi {
+            font-size: 1.1rem;
+            font-weight: 700;
+            letter-spacing: 1px;
+            color: #fff !important;
+        }
+
+        .text-white-50 {
+            color: rgba(255, 255, 255, .6) !important;
+        }
+
+        .barra-sirev .border-left {
+            border-color: rgba(255, 255, 255, .3) !important;
+        }
+
+        .barra-sirev .btn-outline-secondary,
+        .barra-sirev .btn-outline-danger {
+            color: #fff !important;
+            border-color: rgba(255, 255, 255, .5) !important;
+            background: transparent;
+        }
+
+        .barra-sirev .btn-outline-secondary:hover,
+        .barra-sirev .btn-outline-danger:hover {
+            background-color: var(--audi-rojo) !important;
+            border-color: var(--audi-rojo) !important;
+            color: #fff !important;
+        }
+
+        /* BOTÓN DEL MENÚ */
+        .btn-menu-sipv {
+            color: #fff;
+            background: transparent;
+            border: none;
+            font-size: 1.25rem;
+            margin-right: 12px;
+            cursor: pointer;
+            padding: 7px 10px;
+        }
+
+        .btn-menu-sipv:hover {
+            color: var(--audi-rojo);
+        }
+
+        .btn-menu-sipv:focus {
+            outline: none;
+        }
+
+        /* =========================================
+           MENÚ LATERAL SIPV
+        ========================================= */
+
+        #menuSIPV {
+            position: fixed;
+            top: 0;
+            left: -470px;
+            width: 450px;
+            max-width: 90vw;
+            height: 100%;
+            background: #fff;
+            z-index: 2000;
+            transition: left .3s ease;
+            box-shadow: 3px 0 15px rgba(0,0,0,.15);
+            overflow-y: auto;
+        }
+
+        #menuSIPV.abierto {
+            left: 0;
+        }
+
+        /* ENCABEZADO DEL MENÚ */
+        .menu-sipv-header {
+            background: var(--audi-grafito);
+            color: #fff;
+            padding: 30px 22px;
+            border-bottom: 4px solid var(--audi-rojo);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .menu-sipv-header h5 {
+            margin: 0;
+            font-size: 1.3rem;
+            font-weight: 400;
+            letter-spacing: 1px;
+        }
+
+        .cerrar-menu-sipv {
+            background: transparent;
+            border: none;
+            color: #fff;
+            font-size: 1.4rem;
+            cursor: pointer;
+        }
+
+        .cerrar-menu-sipv:hover {
+            color: var(--audi-rojo);
+        }
+
+        /* CONTENIDO DEL MENÚ */
+        .menu-sipv-contenido {
+            padding: 18px 22px;
+        }
+
+        .menu-sipv-titulo {
+            font-size: .75rem;
+            font-weight: 700;
+            color: #929292;
+            padding: 10px 12px 6px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        /* ENLACES (estilo igual al dashboard) */
+        .menu-sipv-link {
+            display: flex;
+            align-items: center;
+            padding: 14px 18px;
+            margin-bottom: 3px;
+            color: #0d6efd;
+            text-decoration: none !important;
+            font-size: 1.05rem;
+            font-weight: 400;
+            border-radius: 6px;
+            transition: all .2s ease;
+        }
+
+        .menu-sipv-link i {
+            width: 27px;
+            font-size: 1.1rem;
+            margin-right: 12px;
+            color: #000;
+            text-align: center;
+        }
+
+        .menu-sipv-link:hover {
+            background: #f1f3f5;
+            color: #0a58ca;
+        }
+
+        .menu-sipv-link:hover i {
+            color: #000;
+        }
+
+        /* OPCIÓN ACTIVA: pastilla roja sólida */
+        .menu-sipv-link.activo {
+            background: var(--audi-rojo);
+            color: #fff;
+            font-weight: 400;
+        }
+
+        .menu-sipv-link.activo i {
+            color: #fff;
+        }
+
+        .menu-sipv-link.activo:hover {
+            background: var(--audi-rojo);
+            color: #fff;
+        }
+
+        .menu-sipv-link.activo:hover i {
+            color: #fff;
+        }
+
+        /* SUBMENÚ */
+        .menu-sipv-submenu {
+            display: none;
+            padding-left: 25px;
+        }
+
+        .menu-sipv-submenu.mostrar {
+            display: block;
+        }
+
+        .menu-sipv-submenu .menu-sipv-link {
+            font-size: 1rem;
+            padding: 12px 16px;
+        }
+
+        .flecha-menu {
+            margin-left: 8px;
+            font-size: .9rem !important;
+            width: auto !important;
+            margin-right: 0 !important;
+            transition: transform .2s ease;
+        }
+
+        .flecha-menu.girar {
+            transform: rotate(180deg);
+        }
+
+        /* FONDO OSCURO */
+        #fondoMenuSIPV {
+            display: none;
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            background: rgba(0,0,0,.45);
+            z-index: 1500;
+        }
+
+        #fondoMenuSIPV.mostrar {
+            display: block;
+        }
+
+        /* =========================================
+           CALENDARIO FULLCALENDAR
+        ========================================= */
+        #CalendarioWeb.fc {
+            background: #fff;
+            padding: 14px;
+            border-radius: 6px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, .05);
+            border-top: 4px solid var(--audi-rojo);
+        }
+
+        .fc-toolbar h2 {
+            color: var(--audi-grafito);
+            font-weight: 700;
+            text-transform: capitalize;
+        }
+
+        .fc-button {
+            background-image: none !important;
+            background-color: #fff;
+            border: 1px solid #ccc;
+            color: var(--audi-grafito);
+            text-shadow: none;
+            box-shadow: none;
+            height: auto;
+            padding: 6px 12px;
+        }
+
+        .fc-button.fc-state-hover,
+        .fc-button:hover {
+            background-color: var(--audi-gris);
+            border-color: var(--audi-rojo);
+            color: var(--audi-rojo);
+        }
+
+        .fc-button.fc-state-active,
+        .fc-button.fc-state-down {
+            background-color: var(--audi-rojo) !important;
+            border-color: var(--audi-rojo) !important;
+            color: #fff !important;
+        }
+
+        .fc-button.fc-state-disabled {
+            opacity: .5;
         }
 
         .fc th {
             padding: 10px 0px;
             vertical-align: middle;
-            background: #f2f2f2;
         }
+
+        .fc th.fc-day-header {
+            background-color: var(--audi-grafito) !important;
+            color: #fff !important;
+            text-transform: uppercase;
+            font-size: .85rem;
+            letter-spacing: 1px;
+        }
+
+        .fc-today {
+            background-color: rgba(187, 10, 48, .08) !important;
+        }
+
+        .fc-event {
+            border-radius: 4px;
+            font-weight: 600;
+            font-size: .9rem;
+            padding: 2px 4px;
+        }
+
+        #CalendarioWeb th,
+        #CalendarioWeb td,
+        #CalendarioWeb .fc-divider,
+        #CalendarioWeb .fc-row,
+        #CalendarioWeb .fc-content,
+        #CalendarioWeb .fc-popover,
+        #CalendarioWeb .fc-list-view,
+        #CalendarioWeb .fc-list-heading td {
+            border-color: #8d939c !important;
+        }
+
+        #CalendarioWeb .fc-view-container .fc-view > table {
+            border: 2px solid var(--audi-grafito) !important;
+        }
+
+        .fc-day-number {
+            font-size: 1rem;
+            padding: 6px 8px !important;
+        }
+
+        .alert-warning {
+            border: 0;
+            border-left: 6px solid #ffc107;
+        }
+
+        /* =========================================
+           MODAL
+        ========================================= */
+        .modal-header {
+            background-color: var(--audi-grafito);
+            color: #fff;
+            border-bottom: 4px solid var(--audi-rojo);
+        }
+
+        .modal-header .close {
+            color: #fff;
+            text-shadow: none;
+            opacity: .8;
+        }
+
+        /* =========================================
+           RESPONSIVE
+        ========================================= */
+        @media (max-width: 576px) {
+
+            .barra-sirev {
+                background-color: #1f1f23 !important;
+                border-bottom: 4px solid #BB0A30 !important;
+                z-index: 1000;
+                padding: 12px 25px;
+                width: 100%;
+            }
+
+            .barra-sirev .container-fluid {
+                width: 100%;
+                max-width: 100%;
+                padding-left: 10px;
+                padding-right: 10px;
+            }
+        }
+
     </style>
 
     <!-- ========== LIBRERÍAS ========== -->
@@ -31,57 +396,167 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.12.9/umd/popper.min.js"></script>
     <script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.0.0/js/bootstrap.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
 </head>
 
 <body>
 
-    <!-- ========== NAVBAR ========== -->
-    <nav class="navbar navbar-light bg-light shadow-sm fixed-top">
+    <!-- =========================================
+         NAVBAR SIPV
+    ========================================= -->
+    <nav class="navbar navbar-dark barra-sirev shadow-sm fixed-top">
+
         <div class="container-fluid">
 
-            <div class="pl-3 border-left">
-                <h6 class="mb-0 titulo-audi">Calendario</h6>
+            <!-- BOTÓN ABRIR MENÚ -->
+            <button type="button"
+                    class="navbar-toggler mr-3"
+                    id="btnAbrirMenu"
+                    aria-label="Abrir menú"
+                    aria-expanded="false">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+
+            <!-- LOGO SIPV -->
+            <a class="navbar-brand mr-3 mb-0" href="../pruebafina.php">
+                <span class="logo-sipv">SIPV</span>
+            </a>
+
+            <!-- INFORMACIÓN -->
+            <div class="border-left pl-3 d-none d-md-block">
+                <h6 class="mb-0 titulo-audi text-white">
+                    AUDI CENTER INSURGENTES
+                </h6>
+                <small class="text-white-50">
+                    Sistema Inteligente de Prevención y Verificación
+                </small>
             </div>
 
+            <!-- BOTONES -->
             <div class="ml-auto d-flex align-items-center">
-                <!-- PDF: calendario + activos por vencer + vencidos -->
-                <button type="button" id="btnPdf" class="btn btn-outline-secondary mr-2">
-                    📄 PDF
+
+                <button type="button" id="btnPdf"
+                        class="btn btn-outline-secondary btn-sm mr-2">
+                    <i class="fas fa-file-pdf mr-1"></i> PDF
                 </button>
 
-                <a href="../pruebafina.php" class="btn btn-outline-danger">
-                    Volver
-                </a>
+                
+
             </div>
 
         </div>
+
     </nav>
 
-    <!-- ========== CALENDARIO ========== -->
-    <div class="container">
+    <!-- =========================================
+         FONDO DEL MENÚ
+    ========================================= -->
+    <div id="fondoMenuSIPV"></div>
+
+    <!-- =========================================
+         MENÚ LATERAL SIPV
+    ========================================= -->
+    <aside id="menuSIPV" aria-hidden="true">
+
+        <!-- ENCABEZADO -->
+        <div class="menu-sipv-header">
+
+            <h5>
+                <i class="fas fa-shield-halved mr-2"></i>
+                SIPV Menu
+            </h5>
+
+            <button type="button"
+                    class="cerrar-menu-sipv"
+                    id="btnCerrarMenu"
+                    aria-label="Cerrar menú">
+                <i class="fas fa-times"></i>
+            </button>
+
+        </div>
+
+        <!-- OPCIONES -->
+        <div class="menu-sipv-contenido">
+
+            <a href="../pruebafina.php" class="menu-sipv-link">
+                <i class="fas fa-gauge-high"></i>
+                Dashboard
+            </a>
+
+            <a href="index.html" class="menu-sipv-link activo">
+                <i class="fas fa-calendar-days"></i>
+                Calendario
+            </a>
+
+            <a href="../activos/activos.php" class="menu-sipv-link">
+                <i class="fas fa-boxes-stacked"></i>
+                Activos
+            </a>
+
+            <a href="../croquisSotano/principios-basicos/01-js-map/index.html" class="menu-sipv-link">
+                <i class="fas fa-map"></i>
+                Planos
+            </a>
+
+            <a href="../alertas/alertas.php" class="menu-sipv-link">
+                <i class="fas fa-triangle-exclamation"></i>
+                Alertas
+            </a>
+
+            <a href="../mantenimientos/todosactivos.php" class="menu-sipv-link">
+                <i class="fas fa-screwdriver-wrench"></i>
+                Mantenimientos
+            </a>
+
+            <a href="../reportes/reportes.php" class="menu-sipv-link">
+                <i class="fas fa-chart-column"></i>
+                Reportes
+            </a>
+
+
+
+        </div>
+
+    </aside>
+
+    <!-- =========================================
+         CALENDARIO
+    ========================================= -->
+    <div class="container-fluid px-4 px-lg-5">
+
         <br>
+
         <div class="row">
-            <div class="col"></div>
-            <div class="col-7">
+            <div class="col-12">
                 <div id="CalendarioWeb"></div>
             </div>
-            <div class="col"></div>
         </div>
+
     </div>
 
-    <!-- ========== MODAL DE EVENTO ========== -->
+    <!-- =========================================
+         MODAL DE EVENTO
+    ========================================= -->
     <div class="modal fade" id="exampleModal" tabindex="-1" role="dialog" aria-labelledby="exampleModalLabel" aria-hidden="true">
+
         <div class="modal-dialog" role="document">
+
             <div class="modal-content">
 
                 <div class="modal-header">
-                    <h5 class="modal-title" id="exampleModalLabel">Evento</h5>
+
+                    <h5 class="modal-title" id="exampleModalLabel">
+                        Evento
+                    </h5>
+
                     <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                         <span aria-hidden="true">&times;</span>
                     </button>
+
                 </div>
 
                 <div class="modal-body">
+
                     <input type="hidden" id="txtID" name="txtID">
                     <input type="hidden" id="txtFecha" name="txtFecha">
 
@@ -92,10 +567,23 @@
                             <input type="text" id="txtTitulo" class="form-control" placeholder="Título del evento">
                         </div>
 
-                        <div class="form-group col-md-4">
+                        <div class="form-group col-md-6">
                             <label>Hora del evento:</label>
-                            <div class="input-group clockpicker" data-autoclose="true">
-                                <input type="text" id="txtHora" value="10:30" class="form-control">
+
+                            <input type="hidden" id="txtHora" value="10:30">
+                            <div class="form-row" style="margin:0 -3px;">
+                                <div class="col" style="padding:0 3px;">
+                                    <select id="selHora12" class="form-control" style="padding:.375rem .25rem;"></select>
+                                </div>
+                                <div class="col" style="padding:0 3px;">
+                                    <select id="selMin" class="form-control" style="padding:.375rem .25rem;"></select>
+                                </div>
+                                <div class="col" style="padding:0 3px;">
+                                    <select id="selAmPm" class="form-control" style="padding:.375rem .25rem;">
+                                        <option value="AM">AM</option>
+                                        <option value="PM">PM</option>
+                                    </select>
+                                </div>
                             </div>
                         </div>
 
@@ -106,7 +594,7 @@
 
                         <div class="form-group col-md-6">
                             <label>Color de fondo:</label>
-                            <input type="color" value="#ff0000" id="txtColor" class="form-control" style="height:36px;">
+                            <input type="color" value="#BB0A30" id="txtColor" class="form-control" style="height:36px;">
                         </div>
 
                         <div class="form-group col-md-6">
@@ -115,29 +603,109 @@
                         </div>
 
                     </div>
+
                 </div>
 
                 <div class="modal-footer">
-                    <button type="button" id="btnAgregar" class="btn btn-success">Agregar</button>
-                    <button type="button" id="btnModificar" class="btn btn-success">Modificar</button>
-                    <button type="button" id="btnEliminar" class="btn btn-danger">Borrar</button>
-                    <button type="button" class="btn btn-default" data-dismiss="modal">Cancelar</button>
+
+                    <button type="button" id="btnAgregar" class="btn btn-success">
+                        Agregar
+                    </button>
+
+                    <button type="button" id="btnModificar" class="btn btn-success">
+                        Modificar
+                    </button>
+
+                    <button type="button" id="btnEliminar" class="btn btn-danger">
+                        Borrar
+                    </button>
+
+                    <button type="button" class="btn btn-default" data-dismiss="modal">
+                        Cancelar
+                    </button>
+
                 </div>
 
             </div>
+
         </div>
+
     </div>
 
-    <!-- ========== JAVASCRIPT ========== -->
+
+    <!-- =========================================
+         JAVASCRIPT
+    ========================================= -->
     <script>
 
-        // Días de anticipación para considerar un activo "por vencer"
+        // =========================================
+        // MENÚ LATERAL SIPV
+        // =========================================
+
+        $(document).ready(function () {
+
+            // Abrir menú
+            $('#btnAbrirMenu').on('click', function () {
+
+                $('#menuSIPV').addClass('abierto');
+                $('#fondoMenuSIPV').addClass('mostrar');
+
+                $('#menuSIPV').attr('aria-hidden', 'false');
+                $('#btnAbrirMenu').attr('aria-expanded', 'true');
+
+                $('body').css('overflow', 'hidden');
+
+            });
+
+            // Cerrar menú
+            function cerrarMenuSIPV() {
+
+                $('#menuSIPV').removeClass('abierto');
+                $('#fondoMenuSIPV').removeClass('mostrar');
+
+                $('#menuSIPV').attr('aria-hidden', 'true');
+                $('#btnAbrirMenu').attr('aria-expanded', 'false');
+
+                $('body').css('overflow', '');
+
+            }
+
+            // Botón cerrar
+            $('#btnCerrarMenu').on('click', function () {
+                cerrarMenuSIPV();
+            });
+
+            // Cerrar al hacer clic en el fondo
+            $('#fondoMenuSIPV').on('click', function () {
+                cerrarMenuSIPV();
+            });
+
+            // Cerrar con tecla Escape
+            $(document).on('keydown', function (e) {
+
+                if (e.key === 'Escape') {
+                    cerrarMenuSIPV();
+                }
+
+            });
+
+
+        });
+
+
+        // =========================================
+        // CONFIGURACIÓN DEL CALENDARIO
+        // =========================================
+
         var DIAS_AVISO = 15;
 
+        var COLOR_DEFECTO = '#BB0A30';
 
-        // ==================================================
+
+        // =========================================
         // 1. INICIALIZACIÓN
-        // ==================================================
+        // =========================================
+
         $(document).ready(function () {
 
             // Pedir permiso de notificaciones del navegador
@@ -153,26 +721,39 @@
                     right: 'month,basicWeek,agendaWeek,agendaDay'
                 },
 
+                contentHeight: 750,
+
+                fixedWeekCount: false,
+
+                views: {
+                    basicWeek:  { buttonText: 'Lista sem.' },
+                    agendaWeek: { buttonText: 'Semana' }
+                },
+
                 events: 'eventos.php',
 
-                // Clic en un día vacío: nuevo evento
+                // Clic en un día vacío
                 dayClick: function (date, jsEvent, view) {
+
                     $('#btnAgregar').prop('disabled', false);
                     $('#btnModificar').prop('disabled', true);
                     $('#btnEliminar').prop('disabled', true);
 
                     limpiarFormulario();
+
                     $('#txtFecha').val(date.format());
+
                     $('#exampleModal').modal();
+
                 },
 
-                // Clic en un evento: editar / borrar
+                // Clic en un evento
                 eventClick: function (calEvent, jsEvent, view) {
+
                     $('#btnAgregar').prop('disabled', true);
                     $('#btnModificar').prop('disabled', false);
                     $('#btnEliminar').prop('disabled', false);
 
-                    // Recuperar datos del evento seleccionado
                     $('#txtID').val(calEvent.id);
                     $('#txtTitulo').val(calEvent.title);
                     $('#txtColor').val(calEvent.color);
@@ -180,55 +761,73 @@
                     $('#txtTextColor').val(calEvent.textColor || '#FFFFFF');
 
                     var FechaHora = calEvent.start.format().split('T');
+
                     $('#txtFecha').val(FechaHora[0]);
-                    $('#txtHora').val(FechaHora[1] ? FechaHora[1].substring(0, 5) : '10:30');
+
+                    setHora(FechaHora[1] ? FechaHora[1].substring(0, 5) : '10:30');
 
                     $('#exampleModal').modal();
+
                 },
 
-                // Se dispara cada vez que el calendario termina de pintar eventos
+                // Revisar vencimientos
                 eventAfterAllRender: function (view) {
                     revisarVencimientos();
                 }
+
             });
+
         });
 
 
-        // ==================================================
-        // 2. AVISO DE EVENTOS POR VENCER (pantalla)
-        // ==================================================
+        // =========================================
+        // 2. AVISO DE EVENTOS POR VENCER
+        // =========================================
+
         function revisarVencimientos() {
+
             var hoy = moment().startOf('day');
+
             var eventos = $('#CalendarioWeb').fullCalendar('clientEvents');
+
             var avisados = JSON.parse(localStorage.getItem('avisados') || '[]');
+
             var porVencer = [];
 
             eventos.forEach(function (evento) {
-                // clone() para no modificar la fecha original del evento
+
                 var dias = evento.start.clone().startOf('day').diff(hoy, 'days');
 
                 if (dias >= 0 && dias <= DIAS_AVISO) {
+
                     porVencer.push(evento);
 
-                    // Notificación del navegador, solo una vez por evento
                     if (avisados.indexOf(evento.id) === -1) {
+
                         if (Notification.permission === 'granted') {
+
                             new Notification('Equipo por vencer', {
                                 body: evento.title + ' — vence en ' + dias + ' días'
                             });
+
                         }
+
                         avisados.push(evento.id);
+
                     }
+
                 }
+
             });
 
             localStorage.setItem('avisados', JSON.stringify(avisados));
 
-            // Aviso visual arriba del calendario
             $('#avisoVencimientos').remove();
 
             if (porVencer.length > 0) {
+
                 var html = '<div id="avisoVencimientos" class="alert alert-warning">';
+
                 html += '<strong>' + porVencer.length + ' equipo(s) por vencer:</strong><ul class="mb-0">';
 
                 porVencer.forEach(function (e) {
@@ -236,272 +835,483 @@
                 });
 
                 html += '</ul></div>';
+
                 $('#CalendarioWeb').before(html);
+
             }
+
         }
 
 
-        // ==================================================
-        // 3. BOTONES DEL MODAL (agregar / modificar / eliminar)
-        //    Delegación de eventos: funciona aunque el modal esté después
-        // ==================================================
+        // =========================================
+        // 3. BOTONES DEL MODAL
+        // =========================================
+
         var NuevoEvento;
 
         $(document).on('click', '#btnAgregar', function () {
+
             RecolectarDatosGUI();
+
             EnviarInformacion('agregar', NuevoEvento);
+
         });
 
         $(document).on('click', '#btnModificar', function () {
+
             RecolectarDatosGUI();
+
             EnviarInformacion('modificar', NuevoEvento);
+
         });
 
         $(document).on('click', '#btnEliminar', function () {
+
             RecolectarDatosGUI();
+
             EnviarInformacion('eliminar', NuevoEvento);
+
         });
 
 
-        // ==================================================
+        // =========================================
         // 4. FUNCIONES DE APOYO
-        // ==================================================
+        // =========================================
 
-        // Junta los datos del formulario en un objeto
         function RecolectarDatosGUI() {
+
             NuevoEvento = {
+
                 id: $('#txtID').val(),
+
                 title: $('#txtTitulo').val(),
+
                 descripcion: $('#txtDescripcion').val(),
-                color: $('#txtColor').val() || '#ff0000',
+
+                color: $('#txtColor').val() || COLOR_DEFECTO,
+
                 textColor: $('#txtTextColor').val() || '#FFFFFF',
+
                 start: $('#txtFecha').val() + ' ' + $('#txtHora').val(),
+
                 end: $('#txtFecha').val() + ' ' + $('#txtHora').val()
+
             };
+
         }
 
-        // Envía la acción a eventos.php
+
+        // Enviar información a eventos.php
         function EnviarInformacion(accion, objEvento) {
+
             $.ajax({
+
                 type: 'POST',
+
                 url: 'eventos.php?accion=' + accion,
+
                 data: objEvento,
 
                 success: function (msg) {
+
                     try {
+
                         var res = (typeof msg === 'string') ? JSON.parse(msg) : msg;
 
                         if (res && res.ok !== false) {
+
                             $('#CalendarioWeb').fullCalendar('refetchEvents');
+
                             $('#exampleModal').modal('hide');
+
                         } else {
+
                             alert(res.mensaje || 'Error al guardar el evento');
+
                         }
 
                     } catch (e) {
+
                         console.error('Respuesta del servidor:', msg);
 
-                        // Si no es JSON válido pero hay respuesta, intentamos refrescar
                         if (msg) {
+
                             $('#CalendarioWeb').fullCalendar('refetchEvents');
+
                             $('#exampleModal').modal('hide');
+
                         } else {
+
                             alert('Error en la respuesta del servidor');
+
                         }
+
                     }
+
                 },
 
                 error: function (xhr, status, error) {
+
                     console.error(xhr.responseText);
+
                     alert('Hay un error en la petición...');
+
                 }
+
             });
+
         }
 
-        // Deja el formulario del modal en blanco
+
+        // Limpiar formulario
         function limpiarFormulario() {
+
             $('#txtID').val('');
+
             $('#txtTitulo').val('');
+
             $('#txtDescripcion').val('');
-            $('#txtColor').val('#ff0000');
+
+            $('#txtColor').val(COLOR_DEFECTO);
+
             $('#txtTextColor').val('#FFFFFF');
-            $('#txtHora').val('10:30');
+
+            setHora('10:30');
+
         }
 
 
-        // ==================================================
+        // =========================================
         // 5. PDF: CALENDARIO + ACTIVOS POR VENCER + VENCIDOS
-        // ==================================================
+        // =========================================
 
-        // Evita que un título con < o & rompa el HTML del reporte
         function escapeHtml(texto) {
+
             return $('<div>').text(texto == null ? '' : texto).html();
+
         }
 
-        // Trae TODOS los eventos (no solo los del mes que se ve en pantalla),
-        // para poder listar también los vencidos de meses anteriores.
+
+        // Obtener todos los eventos
         function obtenerTodosLosEventos() {
+
             var resultado = $.Deferred();
 
-            // Plan B: solo los eventos que el calendario tiene cargados ahora
             function usarEventosDelCalendario() {
+
                 var lista = $('#CalendarioWeb').fullCalendar('clientEvents').map(function (e) {
-                    return { title: e.title, descripcion: e.descripcion, start: e.start.format() };
+
+                    return {
+                        title: e.title,
+                        descripcion: e.descripcion,
+                        start: e.start.format()
+                    };
+
                 });
+
                 resultado.resolve(lista);
+
             }
 
             $.ajax({
+
                 url: 'eventos.php',
+
                 dataType: 'json',
-                data: { start: '1970-01-01', end: '2100-12-31' }
-            })
-            .done(function (data) {
-                if ($.isArray(data) && data.length > 0) {
-                    resultado.resolve(data);
-                } else {
-                    usarEventosDelCalendario();
+
+                data: {
+                    start: '1970-01-01',
+                    end: '2100-12-31'
                 }
+
             })
+
+            .done(function (data) {
+
+                if ($.isArray(data) && data.length > 0) {
+
+                    resultado.resolve(data);
+
+                } else {
+
+                    usarEventosDelCalendario();
+
+                }
+
+            })
+
             .fail(usarEventosDelCalendario);
 
             return resultado.promise();
+
         }
 
-        // Separa los eventos en vencidos y por vencer
+
+        // Clasificar eventos
         function clasificarEventos(lista) {
+
             var hoy = moment().startOf('day');
+
             var vencidos = [];
+
             var porVencer = [];
 
             lista.forEach(function (e) {
+
                 var fecha = moment(e.start);
-                if (!fecha.isValid()) { return; }
+
+                if (!fecha.isValid()) {
+                    return;
+                }
 
                 var dias = fecha.clone().startOf('day').diff(hoy, 'days');
+
                 var item = {
+
                     titulo: e.title,
+
                     descripcion: e.descripcion || '',
+
                     fecha: fecha,
+
                     dias: dias
+
                 };
 
                 if (dias < 0) {
+
                     vencidos.push(item);
+
                 } else if (dias <= DIAS_AVISO) {
+
                     porVencer.push(item);
+
                 }
+
             });
 
-            // Vencidos: los más atrasados primero. Por vencer: los más próximos primero.
-            vencidos.sort(function (a, b) { return a.dias - b.dias; });
-            porVencer.sort(function (a, b) { return a.dias - b.dias; });
+            vencidos.sort(function (a, b) {
+                return a.dias - b.dias;
+            });
 
-            return { vencidos: vencidos, porVencer: porVencer };
+            porVencer.sort(function (a, b) {
+                return a.dias - b.dias;
+            });
+
+            return {
+                vencidos: vencidos,
+                porVencer: porVencer
+            };
+
         }
 
-        // Arma una tabla (vencidos o por vencer) para el PDF
+
+        // Crear tabla para el PDF
         function tablaHtml(titulo, items, tipo) {
+
             var esVencido = (tipo === 'vencido');
+
             var claseTitulo = esVencido ? 'text-danger' : 'text-warning';
 
             var html = '<h5 class="' + claseTitulo + ' mt-4">' + titulo + ' (' + items.length + ')</h5>';
 
             if (items.length === 0) {
+
                 return html + '<p class="text-muted">Sin registros.</p>';
+
             }
 
             html += '<table class="table table-sm table-bordered">';
+
             html += '<thead class="thead-light"><tr>';
+
             html += '<th>Equipo / Evento</th>';
+
             html += '<th>Fecha</th>';
+
             html += '<th>' + (esVencido ? 'Días de atraso' : 'Días restantes') + '</th>';
+
             html += '<th>Descripción</th>';
+
             html += '</tr></thead><tbody>';
 
             items.forEach(function (i) {
+
                 var dias = esVencido ? Math.abs(i.dias) : (i.dias === 0 ? 'Hoy' : i.dias);
 
                 html += '<tr>';
+
                 html += '<td>' + escapeHtml(i.titulo) + '</td>';
+
                 html += '<td>' + i.fecha.format('DD/MM/YYYY') + '</td>';
+
                 html += '<td>' + dias + '</td>';
+
                 html += '<td>' + escapeHtml(i.descripcion) + '</td>';
+
                 html += '</tr>';
+
             });
 
             html += '</tbody></table>';
+
             return html;
+
         }
 
-        // Construye el reporte completo (fuera de pantalla) y lo regresa
+
+        // Construir reporte completo
         function construirReporte(clasif) {
+
             var wrapper = document.createElement('div');
+
             wrapper.style.cssText = 'position:absolute; left:-10000px; top:0;';
 
             var reporte = document.createElement('div');
+
             reporte.style.cssText = 'background:#fff; padding:10px;';
+
             wrapper.appendChild(reporte);
 
-            // Encabezado
             var encabezado = '';
+
             encabezado += '<h4 class="mb-0">Reporte de calendario - Audi Center Insurgentes</h4>';
+
             encabezado += '<p class="text-muted mb-3">Generado el ' + moment().format('DD/MM/YYYY HH:mm') + '</p>';
+
             encabezado += '<p class="mb-3">';
+
             encabezado += '<span class="badge badge-danger mr-2">Vencidos: ' + clasif.vencidos.length + '</span>';
+
             encabezado += '<span class="badge badge-warning">Por vencer (' + DIAS_AVISO + ' días): ' + clasif.porVencer.length + '</span>';
+
             encabezado += '</p>';
+
             $(reporte).append(encabezado);
 
-            // Calendario (copia del que se ve en pantalla, sin los botones)
             var copiaCalendario = document.getElementById('CalendarioWeb').cloneNode(true);
+
             copiaCalendario.removeAttribute('id');
+
             $(copiaCalendario).find('.fc-left, .fc-right').remove();
+
             reporte.appendChild(copiaCalendario);
 
-            // Tablas en una página nueva
             var tablas = '<div style="page-break-before: always;">';
+
             tablas += tablaHtml('Activos vencidos', clasif.vencidos, 'vencido');
+
             tablas += tablaHtml('Activos por vencer', clasif.porVencer, 'porVencer');
+
             tablas += '</div>';
+
             $(reporte).append(tablas);
 
             return wrapper;
+
         }
 
+
+        // BOTÓN GENERAR PDF
         $('#btnPdf').on('click', async function () {
+
             var $boton = $(this);
+
             var textoOriginal = $boton.html();
+
             $boton.prop('disabled', true).text('Generando...');
 
             var wrapper = null;
 
             try {
+
                 var lista = await obtenerTodosLosEventos();
+
                 wrapper = construirReporte(clasificarEventos(lista));
+
                 document.body.appendChild(wrapper);
 
                 var opciones = {
+
                     margin: [10, 10, 10, 10],
+
                     filename: 'calendario_' + new Date().toISOString().slice(0, 10) + '.pdf',
-                    image: { type: 'jpeg', quality: 0.98 },
-                    html2canvas: { scale: 2, useCORS: true, scrollY: 0 },
-                    jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-                    pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.fc-row'] }
+
+                    image: {
+                        type: 'jpeg',
+                        quality: 0.98
+                    },
+
+                    html2canvas: {
+                        scale: 2,
+                        useCORS: true,
+                        scrollY: 0
+                    },
+
+                    jsPDF: {
+                        unit: 'mm',
+                        format: 'a4',
+                        orientation: 'portrait'
+                    },
+
+                    pagebreak: {
+                        mode: ['css', 'legacy'],
+                        avoid: ['tr', '.fc-row']
+                    }
+
                 };
 
                 await html2pdf().set(opciones).from(wrapper.firstChild).save();
 
             } catch (err) {
+
                 console.error('Error al generar el PDF:', err);
+
                 alert('No se pudo generar el PDF.');
+
             } finally {
-                if (wrapper) { wrapper.remove(); }
+
+                if (wrapper) {
+                    wrapper.remove();
+                }
+
                 $boton.prop('disabled', false).html(textoOriginal);
+
             }
+
         });
 
     </script>
 
+
+<script>
+/* ========= HORA CON AM / PM (guarda internamente en 24 h) ========= */
+(function () {
+    var h = document.getElementById('selHora12'), m = document.getElementById('selMin'),
+        ap = document.getElementById('selAmPm'), oculto = document.getElementById('txtHora');
+    var i, o;
+    for (i = 1; i <= 12; i++) { o = document.createElement('option'); o.value = i; o.textContent = (i < 10 ? '0' : '') + i; h.appendChild(o); }
+    for (i = 0; i < 60; i++) { o = document.createElement('option'); o.value = i; o.textContent = (i < 10 ? '0' : '') + i; m.appendChild(o); }
+
+    function actualizar() {
+        var hh = parseInt(h.value, 10) % 12;
+        if (ap.value === 'PM') hh += 12;
+        oculto.value = (hh < 10 ? '0' : '') + hh + ':' + (parseInt(m.value, 10) < 10 ? '0' : '') + parseInt(m.value, 10);
+    }
+    h.addEventListener('change', actualizar);
+    m.addEventListener('change', actualizar);
+    ap.addEventListener('change', actualizar);
+
+    window.setHora = function (hhmm) {
+        var p = (hhmm || '10:30').split(':');
+        var hh = parseInt(p[0], 10) || 0, mm = parseInt(p[1], 10) || 0;
+        ap.value = hh >= 12 ? 'PM' : 'AM';
+        h.value = (hh % 12 === 0) ? 12 : hh % 12;
+        m.value = mm;
+        actualizar();
+    };
+    window.setHora('10:30');
+})();
+</script>
 </body>
 </html>

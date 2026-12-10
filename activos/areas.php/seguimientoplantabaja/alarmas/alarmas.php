@@ -1,941 +1,1199 @@
-
 <?php
-/* ==========================================================
-   UBICACIÓN:
-   activos/areas.php/seguimientoplantabaja/alarmas/alarmas.php
 
-   LISTADO DE ALARMAS SÍSMICAS - PLANTA BAJA
+/* ==========================================================
+   CONEXIÓN
    ========================================================== */
 
 require_once __DIR__ . '/../../../../clases/conexion.php';
 
-/* ==========================================================
-   RUTAS
-   ========================================================== */
+$conexionClase = new Conexion();
+$conexion = $conexionClase->conectar();
 
-$IP_SERVIDOR = '192.168.1.68';
-
-$URL_ALTA       = 'alta_alarma.php';
-$URL_ACTUALIZAR = 'actualizar_alamar.php';
-$URL_ELIMINAR   = 'eliminar_alarma.php';
-$URL_VER        = 'ver_alarmas.php';
-
-$URL_FICHA = "http://{$IP_SERVIDOR}/recidencias/activos/areas.php/seguimientoplantabaja/alarmas/{$URL_VER}?id=";
-
-/* CONEXIÓN */
-$conexion = (new Conexion())->conectar();
-
-/* ==========================================================
-   FUNCIONES
-   ========================================================== */
-
-function h($v): string
-{
-    return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
 }
 
-function fechaCorta($f): string
-{
-    if (empty($f)) {
-        return 'No registrada';
+if (empty($_SESSION['csrf_alarmas'])) {
+    $_SESSION['csrf_alarmas'] = bin2hex(random_bytes(16));
+}
+
+
+$NIVEL = 'Planta Baja';
+$csrf = $_SESSION['csrf_alarmas'];
+
+/* ==========================================================
+   ELIMINAR ALARMA (solo de Planta baja)
+   ========================================================== */
+
+$rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
+
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST' &&
+    ($_POST['accion'] ?? '') === 'eliminar_alarma'
+) {
+    $idAlarma = (int) ($_POST['id_alarma'] ?? 0);
+    $resultadoMsg = 'error';
+
+    if (hash_equals($csrf, $_POST['csrf'] ?? '') && $idAlarma > 0) {
+
+        $verifica = pg_query_params(
+            $conexion,
+            "SELECT evidencia_foto
+             FROM public.tb_alarmas_emergencia h
+             JOIN public.tb_areas a ON a.id_area = h.id_area
+             WHERE h.id_alarma = $1 AND a.nivel = $2",
+            [$idAlarma, $NIVEL]
+        );
+
+        if ($verifica && pg_num_rows($verifica) > 0) {
+
+            $foto = pg_fetch_result($verifica, 0, 0);
+
+            pg_query($conexion, 'BEGIN');
+
+            /* Historial de revisiones (si no existe, se ignora) */
+            pg_query($conexion, 'SAVEPOINT historial');
+            $okHist = @pg_query_params(
+                $conexion,
+                "DELETE FROM public.tb_revisiones
+                 WHERE tipo_activo = 'alarmas_emergencia' AND id_activo = $1",
+                [$idAlarma]
+            );
+            if (!$okHist) {
+                pg_query($conexion, 'ROLLBACK TO SAVEPOINT historial');
+            }
+
+            $okAlarma = @pg_query_params(
+                $conexion,
+                "DELETE FROM public.tb_alarmas_emergencia WHERE id_alarma = $1",
+                [$idAlarma]
+            );
+
+            if ($okAlarma) {
+                pg_query($conexion, 'COMMIT');
+                $resultadoMsg = 'eliminado';
+
+                /* Borra la foto solo si está dentro de la carpeta archivos */
+                if ($foto && strpos($foto, 'archivos/') === 0) {
+                    $f = realpath(__DIR__ . '/../../../../' . $foto);
+                    $baseArch = realpath(__DIR__ . '/../../../../archivos');
+                    if ($f && $baseArch && strpos($f, $baseArch) === 0 && is_file($f)) {
+                        @unlink($f);
+                    }
+                }
+            } else {
+                pg_query($conexion, 'ROLLBACK');
+            }
+        }
     }
 
-    $t = strtotime($f);
-
-    if ($t === false) {
-        return 'No registrada';
-    }
-
-    $meses = [
-        'ene', 'feb', 'mar', 'abr', 'may', 'jun',
-        'jul', 'ago', 'sep', 'oct', 'nov', 'dic'
-    ];
-
-    return date('j', $t) . ' ' .
-        $meses[(int)date('n', $t) - 1] . ' ' .
-        date('Y', $t);
+    header('Location: ' . $rutaActual . '?msg=' . $resultadoMsg);
+    exit;
 }
 
-function folio($id, $numero = null): string
-{
-    return !empty($numero)
-        ? (string)$numero
-        : 'ALM-' . str_pad((string)$id, 3, '0', STR_PAD_LEFT);
-}
+$mensajeActual = [
+    'agregado'  => ['success', 'Alarma registrado correctamente.'],
+    'editado'   => ['success', 'Alarma actualizado correctamente.'],
+    'eliminado' => ['success', 'Alarma eliminado correctamente.'],
+    'error'     => ['danger',  'No se pudo completar la acción.'],
+][$_GET['msg'] ?? ''] ?? null;
 
-function claseEstado(string $e): string
-{
-    return [
-        'Al corriente' => 'estado-corriente',
-        'Por vencer'   => 'estado-porvencer',
-        'Vencido'      => 'estado-vencido',
-    ][$e] ?? 'estado-sinfecha';
-}
 
 /* ==========================================================
-   MÉTRICAS
+   ALARMAS DEL PLANTA BAJA
    ========================================================== */
 
-$sqlMetricas = "
-    SELECT
-        COUNT(*) AS total,
+$resultadoAlarmas = pg_query_params(
+    $conexion,
+    "SELECT h.id_alarma,
+            'ALM-' || LPAD(h.id_alarma::text, 3, '0') AS identificador,
+            h.tipo_alarma,
+            a.nombre_area,
+            h.fecha_proxima_revision AS fecha_critica
+     FROM public.tb_alarmas_emergencia h
+     JOIN public.tb_areas a ON a.id_area = h.id_area
+     WHERE a.nivel = $1
+     ORDER BY h.id_alarma ASC",
+    [$NIVEL]
+);
 
-        COUNT(*) FILTER (
-            WHERE fecha_proxima_revision > CURRENT_DATE + INTERVAL '30 days'
-        ) AS al_corriente,
+if ($resultadoAlarmas === false) {
+    die('Error al consultar el listado de alarmas. ¿Ya existe la tabla tb_alarmas_emergencia?');
+}
 
-        COUNT(*) FILTER (
-            WHERE fecha_proxima_revision >= CURRENT_DATE
-            AND fecha_proxima_revision <= CURRENT_DATE + INTERVAL '30 days'
-        ) AS por_vencer,
-
-        COUNT(*) FILTER (
-            WHERE fecha_proxima_revision < CURRENT_DATE
-        ) AS vencidos
-
-    FROM tb_alarmas_emergencia d
-
-    INNER JOIN tb_areas a
-        ON a.id_area = d.id_area
-
-    WHERE a.nivel = 'Planta Baja'
-";
-
-$resMetricas = pg_query($conexion, $sqlMetricas);
-
-$metricas = $resMetricas
-    ? pg_fetch_assoc($resMetricas)
-    : [];
-
-$total        = (int)($metricas['total'] ?? 0);
-$al_corriente = (int)($metricas['al_corriente'] ?? 0);
-$por_vencer   = (int)($metricas['por_vencer'] ?? 0);
-$vencidos     = (int)($metricas['vencidos'] ?? 0);
-
-$cumplimiento = $total > 0
-    ? round(($al_corriente / $total) * 100)
-    : 0;
-
-/* ==========================================================
-   LISTADO DE ALARMAS SÍSMICAS
-   ========================================================== */
-
-$sqlDetectores = "
-    SELECT
-        d.*,
-        a.nombre_area
-
-    FROM tb_alarmas_emergencia d
-
-    INNER JOIN tb_areas a
-        ON a.id_area = d.id_area
-
-    WHERE a.nivel = 'Planta Baja'
-
-    ORDER BY
-        d.fecha_proxima_revision ASC NULLS LAST,
-        d.id_alarma ASC
-";
-
-$resDetectores = pg_query($conexion, $sqlDetectores);
-
-$errorBD = $resDetectores
-    ? null
-    : pg_last_error($conexion);
+$listaAlarmas = [];
+$al_corriente = $por_vencer = $vencidos = 0;
 
 $hoy      = date('Y-m-d');
 $en30Dias = date('Y-m-d', strtotime('+30 days'));
 
-$lista   = [];
-$datosJS = [];
-$areas   = [];
+while ($fila = pg_fetch_assoc($resultadoAlarmas)) {
 
-if ($resDetectores) {
+    $fechaCritica = $fila['fecha_critica'];
 
-    while ($d = pg_fetch_assoc($resDetectores)) {
+    if (empty($fechaCritica)) {
+        $estado = 'Sin fecha';
+        $fechaFormateada = null;
+    } else {
+        $fechaFormateada = date('d M Y', strtotime($fechaCritica));
 
-        $fecha = $d['fecha_proxima_revision'] ?? null;
-
-        if (empty($fecha)) {
-            $d['estado_seguimiento'] = 'Sin fecha';
-        } elseif ($fecha < $hoy) {
-            $d['estado_seguimiento'] = 'Vencido';
-        } elseif ($fecha <= $en30Dias) {
-            $d['estado_seguimiento'] = 'Por vencer';
+        if ($fechaCritica < $hoy) {
+            $estado = 'Vencido';
+            $vencidos++;
+        } elseif ($fechaCritica <= $en30Dias) {
+            $estado = 'Por vencer';
+            $por_vencer++;
         } else {
-            $d['estado_seguimiento'] = 'Al corriente';
-        }
-
-        $lista[] = $d;
-
-        $areas[$d['nombre_area']] = true;
-
-        $datosJS[$d['id_alarma']] = [
-            'id'          => $d['id_alarma'],
-            'folio'       => folio($d['id_alarma'], $d['numero_folio'] ?? null),
-            'area'        => $d['nombre_area'],
-            'tipo'        => $d['tipo_alarma'] ?? '',
-            'marca'       => $d['marca'] ?? '',
-            'modelo'      => $d['modelo'] ?? '',
-            'estadoFis'   => $d['estado_fisico'] ?? '',
-            'instalacion' => fechaCorta($d['fecha_instalacion'] ?? null),
-            'ultima'      => fechaCorta($d['fecha_ultima_revision'] ?? null),
-            'proxima'     => fechaCorta($fecha),
-            'estado'      => $d['estado_seguimiento'],
-            'observ'      => $d['observaciones'] ?? '',
-            'historial'   => [],
-        ];
-    }
-}
-
-ksort($areas);
-
-/* ==========================================================
-   HISTORIAL DE REVISIONES
-   ========================================================== */
-
-$sqlHist = "
-    SELECT
-        r.id_activo,
-        r.fecha_revision,
-        r.fecha_proxima_revision,
-        r.tipo_revision,
-        r.resultado,
-        r.observaciones
-
-    FROM tb_revisiones r
-
-    INNER JOIN tb_alarmas_emergencia d
-        ON d.id_alarma = r.id_activo
-
-    INNER JOIN tb_areas a
-        ON a.id_area = d.id_area
-
-    WHERE r.tipo_activo = 'alarmas_emergencia'
-    AND a.nivel = 'Planta Baja'
-
-    ORDER BY
-        r.fecha_revision DESC,
-        r.id_revision DESC
-";
-
-$resHist = pg_query($conexion, $sqlHist);
-
-if ($resHist) {
-
-    while ($r = pg_fetch_assoc($resHist)) {
-
-        $id = $r['id_activo'];
-
-        if (isset($datosJS[$id])) {
-
-            $datosJS[$id]['historial'][] = [
-                'fecha'     => fechaCorta($r['fecha_revision']),
-                'proxima'   => fechaCorta($r['fecha_proxima_revision']),
-                'tipo'      => $r['tipo_revision'],
-                'resultado' => $r['resultado'],
-                'observ'    => $r['observaciones'],
-            ];
+            $estado = 'Al corriente';
+            $al_corriente++;
         }
     }
+
+    $fila['estado'] = $estado;
+    $fila['fecha_formateada'] = $fechaFormateada;
+    $listaAlarmas[] = $fila;
 }
 
-/* ==========================================================
-   MENSAJES
-   ========================================================== */
-
-$ok = $_GET['ok'] ?? '';
-
-$mensajesOk = [
-    '1' => 'Alarma sísmica guardada correctamente.',
-    '2' => 'Revisión registrada correctamente.',
-    '3' => 'Alarma sísmica eliminada correctamente.',
-];
+$total_alarmas = count($listaAlarmas);
+$cumplimiento = $total_alarmas > 0
+    ? round(($al_corriente / $total_alarmas) * 100)
+    : 0;
 
 ?>
+
+
 <!DOCTYPE html>
+
 <html lang="es">
 
 <head>
 
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Alarmas sísmicas - Planta Baja</title>
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
 
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <title>
+        Alarmas - Planta baja
+    </title>
 
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- BOOTSTRAP 5 CSS -->
+    <link
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+        rel="stylesheet"
+    >
 
+    <!-- FONT AWESOME -->
+    <link
+        rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css"
+    >
+
+    <!-- LIBRERÍA PARA GENERAR QR -->
+    <script
+        src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js">
+    </script>
+
+
+    <!-- ESTILOS (diseño unificado SIPV) -->
     <style>
 
+        /* ==========================================================
+           FONDO BLANCO · BARRA NEGRA · LETRAS NEGRAS
+           Rojo Audi #bb0a21 como color de acento
+           (mismo diseño que alarmas)
+           ========================================================== */
+
         :root {
-            --bg: #070b14;
-            --panel: #0d1220;
-            --borde: #1c2436;
-            --texto: #e5e7eb;
-            --suave: #9ca3af;
-            --verde: #34d399;
-            --ambar: #fbbf24;
-            --rojo: #fb7185;
-            --acento: #e11d48;
+            --audi-rojo: #bb0a21;
+            --audi-rojo-claro: #d40f28;
+            --negro: #111111;
+            --linea: #e3e6ec;
+            --tenue: #6c757d;
         }
 
         body {
-            background: var(--bg);
-            color: var(--texto);
-        }
-
-        .barra-superior {
-            padding: 16px 28px;
-            border-bottom: 1px solid var(--borde);
-            font-size: 1.35rem;
-            font-weight: 700;
-        }
-
-        .contenido {
-            padding: 18px 28px 40px;
-        }
-
-        .enlace-volver {
-            color: var(--suave);
-            text-decoration: none;
-            font-size: 1rem;
-        }
-
-        .enlace-volver:hover {
-            color: var(--texto);
-        }
-
-        .titulo-pagina {
-            font-size: 1.7rem;
-            font-weight: 700;
-            margin: 0;
-            white-space: nowrap;
-        }
-
-        .titulo-pagina i {
-            color: var(--ambar);
-            margin-right: 10px;
-        }
-
-        .form-control,
-        .form-select {
-            background-color: var(--panel);
-            border: 1px solid var(--borde);
-            color: var(--texto);
-            height: 46px;
-            border-radius: 10px;
-            font-size: .95rem;
-        }
-
-        .form-control::placeholder {
-            color: var(--suave);
-        }
-
-        .form-control:focus,
-        .form-select:focus {
-            background-color: var(--panel);
-            color: var(--texto);
-            border-color: var(--acento);
-            box-shadow: 0 0 0 .2rem rgba(225, 29, 72, .2);
-        }
-
-        .form-select {
-            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%239ca3af' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3e%3c/svg%3e");
-        }
-
-        .form-select option {
-            background: var(--panel);
-            color: var(--texto);
-        }
-
-        .btn-agregar {
-            background: var(--acento);
-            color: #fff;
-            font-weight: 700;
-            height: 46px;
-            padding: 0 22px;
-            border-radius: 10px;
-            font-size: .95rem;
-            display: inline-flex;
-            align-items: center;
-            text-decoration: none;
-            border: 0;
-        }
-
-        .btn-agregar:hover {
-            background: #be123c;
-            color: #fff;
-        }
-
-        .tarjeta-metrica {
-            background: var(--panel);
-            border: 1px solid var(--borde);
-            border-top: 2px solid var(--borde);
-            border-radius: 18px;
-            padding: 18px 24px;
-            height: 100%;
-        }
-
-        .tarjeta-metrica small {
-            color: var(--suave);
-            font-size: .95rem;
-        }
-
-        .tarjeta-metrica h3 {
-            font-size: 2.2rem;
-            font-weight: 700;
-            margin: 4px 0 0;
-        }
-
-        .tm-verde {
-            border-top-color: var(--verde);
-        }
-
-        .tm-ambar {
-            border-top-color: var(--ambar);
-        }
-
-        .tm-rojo {
-            border-top-color: var(--rojo);
-        }
-
-        .tm-verde h3.coloreado {
-            color: var(--verde);
-        }
-
-        .tm-ambar h3 {
-            color: var(--ambar);
-        }
-
-        .tm-rojo h3 {
-            color: var(--rojo);
-        }
-
-        .panel-lista {
-            background: var(--panel);
-            border: 1px solid var(--borde);
-            border-radius: 20px;
-            padding: 4px 32px;
-        }
-
-        .fila-activo {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 12px;
-            padding: 20px 0;
-            border-bottom: 1px solid var(--borde);
-            cursor: pointer;
-        }
-
-        .fila-activo:last-child {
-            border-bottom: 0;
-        }
-
-        .fila-activo:hover .fila-titulo {
-            color: #fff;
-            text-decoration: underline;
-        }
-
-        .icono-activo {
-            width: 50px;
-            height: 50px;
-            border-radius: 13px;
-            background: #111827;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: var(--ambar);
-            font-size: 1.2rem;
-            flex-shrink: 0;
-        }
-
-        .fila-titulo {
-            font-size: 1.25rem;
-            font-weight: 700;
-        }
-
-        .fila-sub {
-            color: var(--suave);
-            font-size: .95rem;
-        }
-
-        .fila-derecha {
-            text-align: right;
-        }
-
-        .fila-fecha {
-            color: var(--suave);
-            font-size: .95rem;
-            margin-bottom: 6px;
-        }
-
-        .estado-pill {
-            display: inline-block;
-            padding: 9px 14px;
-            border-radius: 10px;
-            font-weight: 700;
-            font-size: .95rem;
-        }
-
-        .estado-corriente {
-            background: rgba(52, 211, 153, .15);
-            color: var(--verde);
-        }
-
-        .estado-porvencer {
-            background: rgba(251, 191, 36, .15);
-            color: var(--ambar);
-        }
-
-        .estado-vencido {
-            background: rgba(251, 113, 133, .15);
-            color: var(--rojo);
-        }
-
-        .estado-sinfecha {
-            background: rgba(156, 163, 175, .15);
-            color: var(--suave);
-        }
-
-        .btn-eliminar {
-            background: rgba(251, 113, 133, .08);
-            border: 1px solid rgba(251, 113, 133, .5);
-            color: var(--rojo);
-            font-weight: 700;
-            font-size: .95rem;
-            padding: 8px 14px;
-            border-radius: 10px;
-        }
-
-        .btn-eliminar:hover {
-            background: rgba(251, 113, 133, .2);
-            color: var(--rojo);
-        }
-
-        .sin-resultados {
-            text-align: center;
-            color: var(--suave);
-            padding: 36px 0;
-            font-size: 1rem;
-        }
-
-        .modal-content {
-            background: var(--panel);
-            color: var(--texto);
-            border: 1px solid var(--borde);
-            border-radius: 20px;
-        }
-
-        .modal-header,
-        .modal-footer {
-            border-color: var(--borde);
-        }
-
-        /* X DEL MODAL DE INFORMACIÓN */
-
-        .btn-close {
-            display: inline-block !important;
-            width: 1.5rem;
-            height: 1.5rem;
-            padding: .5rem;
-            opacity: 1 !important;
-            background-color: transparent;
-            filter: invert(1) grayscale(100%) brightness(200%);
-            cursor: pointer;
-            pointer-events: auto !important;
-            position: relative;
-            z-index: 10;
-        }
-
-        .btn-close:hover {
-            opacity: .7 !important;
-        }
-
-        .nav-tabs {
-            border-bottom-color: var(--borde);
-        }
-
-        .nav-tabs .nav-link {
-            color: var(--suave);
-            background: transparent;
-            border: 0;
-            border-bottom: 2px solid transparent;
-        }
-
-        .nav-tabs .nav-link:hover {
-            color: var(--texto);
-        }
-
-        .nav-tabs .nav-link.active {
-            color: #fff;
-            background: transparent;
-            border-bottom-color: var(--acento);
-        }
-
-        .dato-etiqueta {
-            color: var(--suave);
-            font-size: .8rem;
-            margin-bottom: 0;
-        }
-
-        .dato-valor {
-            font-weight: 500;
-            margin-bottom: .75rem;
-        }
-
-        .caja-qr {
-            background: #fff;
-            display: inline-block;
-            padding: 16px;
-            border-radius: 12px;
-        }
-
-        #contenedorQR img {
-            max-width: 250px;
-            height: auto;
-        }
-
-        .folio-qr {
-            font-weight: bold;
-            font-size: 18px;
-            margin-bottom: 15px;
-        }
-
-        .item-historial {
-            border-bottom: 1px solid var(--borde);
-            padding: 14px 0;
-        }
-
-        .item-historial:last-child {
-            border-bottom: 0;
-        }
-
-        .btn-actualizar {
-            background: var(--acento);
-            color: #fff;
-            font-weight: 700;
-            border: 0;
-        }
-
-        .btn-actualizar:hover {
-            background: #be123c;
-            color: #fff;
-        }
-
-        /* X DEL MODAL DE ELIMINACIÓN */
-
-        .btn-cerrar-modal {
-            background: transparent;
-            border: 1px solid var(--borde);
-            color: var(--texto);
-            width: 52px;
-            height: 52px;
-            border-radius: 12px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            pointer-events: auto;
-            position: relative;
-            z-index: 10;
-        }
-
-        .btn-cerrar-modal:hover {
-            background: rgba(255, 255, 255, .06);
-            color: #fff;
-        }
-
-        .btn-cerrar-modal i {
-            pointer-events: none;
-        }
-
-        .btn-cancelar {
-            background: var(--panel);
-            border: 1px solid var(--borde);
-            color: var(--texto);
-            font-weight: 600;
-            padding: 14px 22px;
-            border-radius: 12px;
-        }
-
-        .btn-cancelar:hover {
-            background: #111827;
-            color: #fff;
-        }
-
-        .btn-confirmar-eliminar {
-            background: var(--acento);
-            border: 0;
-            color: #fff;
-            font-weight: 700;
-            padding: 14px 24px;
-            border-radius: 12px;
-        }
-
-        .btn-confirmar-eliminar:hover {
-            background: #be123c;
-        }
-
-        .alert-ok {
-            background: rgba(52, 211, 153, .12);
-            border: 1px solid rgba(52, 211, 153, .4);
-            color: var(--verde);
-            border-radius: 12px;
+            padding-top: 100px;
+            background-color: #ffffff;
+            color: var(--negro);
+            font-family: 'Segoe UI', Arial, sans-serif;
+        }
+
+        .contenedor-metricas {
+            padding-left: 20px;
+            padding-right: 20px;
         }
 
         @media (max-width: 768px) {
 
-            .barra-superior,
-            .contenido {
-                padding-left: 16px;
-                padding-right: 16px;
+            body {
+                padding-top: 92px;
             }
 
-            .panel-lista {
-                padding: 4px 18px;
+            .contenedor-metricas {
+                padding-left: 12px;
+                padding-right: 12px;
             }
 
-            .titulo-pagina {
-                font-size: 1.4rem;
-            }
+        }
 
-            .fila-derecha {
-                text-align: left;
-                width: 100%;
-            }
+        .text-muted {
+            color: var(--tenue) !important;
+        }
 
-            .fila-titulo {
-                font-size: 1.3rem;
-            }
+
+        /* ==========================================================
+           BARRA SUPERIOR (NEGRA, LETRAS BLANCAS)
+           ========================================================== */
+
+        .navbar {
+            background: #0b0b0d !important;
+            border-bottom: 3px solid var(--audi-rojo);
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25) !important;
+            min-height: 76px;
+        }
+
+        .navbar .border-start {
+            border-color: rgba(255, 255, 255, 0.3) !important;
+        }
+
+        .navbar .titulo-audi {
+            color: #ffffff;
+            font-weight: 800;
+            font-size: 1.2rem;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+        }
+
+        .navbar .subtitulo-audi {
+            color: #d5d7dd;
+            font-size: 0.8rem;
+        }
+
+        /* BOTÓN HAMBURGUESA */
+
+        .btn-menu {
+            width: 48px;
+            height: 48px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background-color: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .btn-menu:hover {
+            background-color: var(--audi-rojo);
+            border-color: var(--audi-rojo);
+            transform: scale(1.05);
+        }
+
+        .btn-menu:focus {
+            outline: none;
+            box-shadow: 0 0 0 0.2rem rgba(187, 10, 33, 0.4);
+        }
+
+
+        /* ==========================================================
+           MENÚ LATERAL (NEGRO, LETRAS BLANCAS)
+           ========================================================== */
+
+        .menu-lateral {
+            width: 310px !important;
+            background: #0b0b0d !important;
+            color: #ffffff;
+            border-right: 4px solid var(--audi-rojo);
+        }
+
+        .menu-lateral .offcanvas-header {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+            padding: 22px 20px;
+            align-items: flex-start;
+        }
+
+        .menu-lateral .btn-close {
+            filter: invert(1);
+            opacity: 0.8;
+        }
+
+        .menu-marca {
+            margin: 0;
+            font-size: 2rem;
+            font-weight: 900;
+            letter-spacing: 3px;
+            line-height: 1;
+            color: var(--audi-rojo);
+        }
+
+        .menu-submarca {
+            margin: 8px 0 0;
+            font-size: 0.85rem;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            color: #ffffff;
+        }
+
+        .menu-detalle {
+            font-size: 0.75rem;
+            color: #b5b8c0;
+        }
+
+        .menu-titulo {
+            margin: 6px 8px 10px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            text-transform: uppercase;
+            color: #8d909a;
+        }
+
+        .menu-link {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 13px 16px;
+            margin-bottom: 6px;
+            border-radius: 12px;
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 600;
+            transition: background-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .menu-link i {
+            width: 22px;
+            text-align: center;
+            color: var(--audi-rojo);
+        }
+
+        .menu-link:hover {
+            background-color: rgba(187, 10, 33, 0.3);
+            color: #ffffff;
+            transform: translateX(4px);
+        }
+
+        .menu-link.activo {
+            background-color: var(--audi-rojo);
+            color: #ffffff;
+        }
+
+        .menu-link.activo i {
+            color: #ffffff;
+        }
+
+
+        /* ==========================================================
+           TARJETAS
+           ========================================================== */
+
+        .card {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: 1.5px solid var(--negro);
+            border-radius: 16px;
+        }
+
+        .card.shadow-sm {
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08) !important;
+        }
+
+        .card-header {
+            font-weight: 600;
+        }
+
+        /* TARJETAS DE MÉTRICAS (línea negra gruesa arriba) */
+
+        .card.border-start {
+            border: 1.5px solid var(--negro) !important;
+            border-top: 5px solid var(--negro) !important;
+            padding: 0.55rem 1rem !important;
+            border-radius: 14px;
+        }
+
+        .card.border-start small {
+            color: var(--negro) !important;
+            font-size: 0.78rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .card.border-start h3 {
+            color: var(--negro) !important;
+            font-size: 1.5rem;
+            font-weight: 800 !important;
+            line-height: 1.2;
+        }
+
+
+        /* ==========================================================
+           TÍTULO "ACTIVOS" Y BOTONES
+           ========================================================== */
+
+        .titulo-activos {
+            font-weight: 800;
+            font-size: 1.3rem;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            color: var(--negro);
+            border-left: 5px solid var(--audi-rojo);
+            padding-left: 14px;
+            margin-bottom: 0;
+        }
+
+        .botiquin-titulo {
+            font-weight: 800;
+            color: var(--negro);
+        }
+
+        .btn-primary {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: var(--audi-rojo);
+            --bs-btn-border-color: var(--audi-rojo);
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: var(--audi-rojo-claro);
+            --bs-btn-hover-border-color: var(--audi-rojo-claro);
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #8f0719;
+            --bs-btn-active-border-color: #8f0719;
+            --bs-btn-focus-shadow-rgb: 187, 10, 33;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+        .btn-success {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: #111111;
+            --bs-btn-border-color: #111111;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #333333;
+            --bs-btn-hover-border-color: #333333;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #000000;
+            --bs-btn-active-border-color: #000000;
+            --bs-btn-focus-shadow-rgb: 17, 17, 17;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+        .btn-secondary {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: #555a63;
+            --bs-btn-border-color: #555a63;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #111111;
+            --bs-btn-hover-border-color: #111111;
+            --bs-btn-active-bg: #000000;
+            --bs-btn-active-border-color: #000000;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+        .btn-danger {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: var(--audi-rojo);
+            --bs-btn-border-color: var(--audi-rojo);
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: var(--audi-rojo-claro);
+            --bs-btn-hover-border-color: var(--audi-rojo-claro);
+            --bs-btn-active-bg: #8f0719;
+            --bs-btn-active-border-color: #8f0719;
+            --bs-btn-focus-shadow-rgb: 187, 10, 33;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+
+        /* ==========================================================
+           ENCABEZADO DE TARJETAS
+           ========================================================== */
+
+        .card-header {
+            background-color: #ffffff !important;
+            border-bottom: 3px solid var(--audi-rojo);
+            border-radius: 14px 14px 0 0 !important;
+            padding: 16px 22px;
+            color: var(--negro);
+        }
+
+        .card-header h5 {
+            font-weight: 800;
+            color: var(--negro);
+        }
+
+        .card-header .text-primary,
+        .card-header i {
+            color: var(--audi-rojo) !important;
+        }
+
+        /* BUSCADOR Y FILTRO */
+
+        .form-control,
+        .form-select {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: 1px solid #ced4da;
+            border-radius: 12px;
+            padding: 10px 16px;
+        }
+
+        .form-control::placeholder {
+            color: #8a8f98;
+        }
+
+        .form-control:focus,
+        .form-select:focus {
+            background-color: #ffffff;
+            color: var(--negro);
+            border-color: var(--audi-rojo);
+            box-shadow: 0 0 0 0.2rem rgba(187, 10, 33, 0.15);
+        }
+
+
+        /* ==========================================================
+           TABLAS
+           ========================================================== */
+
+        .table {
+            --bs-table-bg: #ffffff;
+            --bs-table-border-color: var(--linea);
+            --bs-table-hover-bg: rgba(187, 10, 33, 0.07);
+            --bs-table-hover-color: var(--negro);
+            color: var(--negro);
+            margin-bottom: 0;
+        }
+
+        .table thead th {
+            background-color: #f1f3f6;
+            color: var(--negro);
+            border-color: var(--linea);
+            border-bottom: 2px solid var(--audi-rojo);
+            font-weight: 800;
+            text-transform: uppercase;
+            font-size: 0.78rem;
+            letter-spacing: 0.8px;
+            vertical-align: middle;
+            padding: 14px 18px;
+        }
+
+        .table tbody td {
+            padding: 15px 18px;
+            border-color: var(--linea);
+            color: var(--negro);
+        }
+
+        .table tbody td:first-child {
+            font-weight: 700;
+        }
+
+        .fila-caducada > td {
+            background-color: #fdf0f1 !important;
+        }
+
+        .fila-por-caducar > td {
+            background-color: #fffaf0 !important;
+        }
+
+
+        /* ==========================================================
+           BOTONES DE ACCIONES
+           ========================================================== */
+
+        .table .btn-sm {
+            border-radius: 10px;
+            padding: 5px 14px;
+            font-weight: 700;
+        }
+
+        /* Ver / Editar */
+        .btn-outline-primary {
+            --bs-btn-color: #111111;
+            --bs-btn-border-color: #111111;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #111111;
+            --bs-btn-hover-border-color: #111111;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #000000;
+            --bs-btn-active-border-color: #000000;
+            --bs-btn-focus-shadow-rgb: 17, 17, 17;
+        }
+
+        /* QR */
+        .btn-outline-dark {
+            --bs-btn-color: #111111;
+            --bs-btn-border-color: #9aa0aa;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #9aa0aa;
+            --bs-btn-hover-border-color: #9aa0aa;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #6c757d;
+            --bs-btn-active-border-color: #6c757d;
+        }
+
+        /* Eliminar */
+        .btn-outline-danger {
+            --bs-btn-color: #bb0a21;
+            --bs-btn-border-color: #bb0a21;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #bb0a21;
+            --bs-btn-hover-border-color: #bb0a21;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #8f0719;
+            --bs-btn-active-border-color: #8f0719;
+            --bs-btn-focus-shadow-rgb: 187, 10, 33;
+        }
+
+
+        /* ==========================================================
+           ESTADOS
+           ========================================================== */
+
+        .badge {
+            border-radius: 10px;
+            padding: 8px 14px;
+            font-weight: 700;
+            font-size: 0.8rem;
+        }
+
+        .badge.bg-success {
+            background-color: #dff3e8 !important;
+            color: #0f5132 !important;
+            border: 1px solid #a9dcc0;
+        }
+
+        .badge.bg-warning {
+            background-color: #fff3cd !important;
+            color: #664d03 !important;
+            border: 1px solid #f1d98a;
+        }
+
+        .badge.bg-danger {
+            background-color: #fbe0e3 !important;
+            color: #8f0719 !important;
+            border: 1px solid #efa8b0;
+        }
+
+        .badge.bg-secondary {
+            background-color: #e9ecef !important;
+            color: #343a40 !important;
+            border: 1px solid #ced4da;
+        }
+
+        /* Estados de los medicamentos */
+
+        .medicamento-vigente {
+            background-color: #d1e7dd !important;
+            color: #0f5132 !important;
+        }
+
+        .medicamento-proximo {
+            background-color: #fff3cd !important;
+            color: #664d03 !important;
+        }
+
+        .medicamento-caducado {
+            background-color: #f8d7da !important;
+            color: #842029 !important;
+        }
+
+        .badge-estado {
+            padding: 7px 12px;
+            border-radius: 20px;
+        }
+
+
+        /* ==========================================================
+           ALERTAS
+           ========================================================== */
+
+        .alert {
+            border-radius: 12px;
+            color: var(--negro);
+        }
+
+
+        /* ==========================================================
+           MODALES
+           ========================================================== */
+
+        .modal-content {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: none;
+            border-radius: 16px;
+            overflow: hidden;
+        }
+
+        .modal-header {
+            background-color: #0b0b0d;
+            color: #ffffff;
+            border-bottom: 3px solid var(--audi-rojo);
+        }
+
+        .modal-header .btn-close {
+            filter: invert(1);
+        }
+
+        .modal-title {
+            font-weight: 700;
+        }
+
+        .modal-footer {
+            background-color: #f4f5f7;
+            border-top: 1px solid var(--linea);
+        }
+
+        .modal-footer .btn {
+            padding: 7px 22px;
+        }
+
+        /* QR */
+
+        .qr-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 250px;
+        }
+
+        /* Zona de silencio blanca para que el celular lea el QR */
+        .qr-container img,
+        .qr-container canvas {
+            background: #fff;
+            padding: 16px;
+            max-width: 100%;
+            height: auto;
+            box-sizing: content-box;
+        }
+
+
+        /* CONTENEDOR DEL QR */
+
+        #contenedorQR {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 10px;
+            min-height: 250px;
+        }
+
+        #contenedorQR img,
+        #contenedorQR canvas {
+            background: #fff;
+            padding: 16px;
+            max-width: 100%;
+            height: auto;
+            box-sizing: content-box;
+        }
+
+        .folio-qr {
+            font-weight: 800;
+            font-size: 1.1rem;
+            margin-bottom: 10px;
         }
 
     </style>
 
 </head>
 
+
 <body>
 
-    <div class="barra-superior">Activos</div>
 
-    <div class="contenido">
+    <!-- =====================================================
+        NAVBAR
+        ===================================================== -->
 
-        <a href="../../plantaBaja.php" class="enlace-volver">
-            <i class="fas fa-arrow-left me-2"></i>Planta Baja
-        </a>
+    <nav class="navbar navbar-dark fixed-top">
 
-        <!-- TÍTULO Y CONTROLES -->
+        <div class="container-fluid">
 
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mt-3 mb-4">
+            <div class="d-flex align-items-center gap-3">
 
-            <h1 class="titulo-pagina">
-                <i class="fas fa-bullhorn"></i>Alarmas sísmicas
-            </h1>
-
-            <div class="d-flex flex-wrap gap-3 align-items-center">
-
-                <input
-                    type="text"
-                    id="buscador"
-                    class="form-control"
-                    style="width: 280px;"
-                    placeholder="Buscar folio, marca, modelo"
-                >
-
-                <select id="filtroEstado" class="form-select" style="width: 170px;">
-                    <option value="">Estado</option>
-                    <option value="Al corriente">Al corriente</option>
-                    <option value="Por vencer">Por vencer</option>
-                    <option value="Vencido">Vencido</option>
-                    <option value="Sin fecha">Sin fecha</option>
-                </select>
-
-                <select id="filtroArea" class="form-select" style="width: 270px;">
-                    <option value="">Área</option>
-
-                    <?php foreach (array_keys($areas) as $nombreArea): ?>
-                        <option value="<?= h($nombreArea) ?>">
-                            <?= h($nombreArea) ?>
-                        </option>
-                    <?php endforeach; ?>
-
-                </select>
-
-                <a href="<?= h($URL_ALTA) ?>" class="btn-agregar">
-                    + Agregar
-                </a>
-
-            </div>
-
-        </div>
-
-        <!-- MENSAJES -->
-
-        <?php if (isset($mensajesOk[$ok])): ?>
-
-            <div class="alert alert-ok alert-dismissible fade show" role="alert">
-
-                <?= h($mensajesOk[$ok]) ?>
-
+                <!-- BOTÓN HAMBURGUESA -->
                 <button
+                    class="btn-menu"
                     type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert"
-                    aria-label="Cerrar">
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#menuLateral"
+                    aria-controls="menuLateral"
+                    aria-label="Abrir menú"
+                >
+                    <i class="fas fa-bars"></i>
                 </button>
 
+                <div class="border-start ps-3">
+
+                    <h6 class="mb-0 titulo-audi">
+                        Planta baja
+                    </h6>
+
+                    <small class="subtitulo-audi">
+                        Alarmas
+                    </small>
+
+                </div>
+
             </div>
 
-        <?php endif; ?>
+        </div>
 
-        <?php if (($_GET['err'] ?? '') === '1'): ?>
+    </nav>
 
-            <div class="alert alert-danger">
-                No se pudo eliminar la alarma (no existe o no pertenece a Planta Baja).
+
+    <!-- =====================================================
+        MENÚ LATERAL (BOTÓN HAMBURGUESA)
+        ===================================================== -->
+
+    <div
+        class="offcanvas offcanvas-start menu-lateral"
+        tabindex="-1"
+        id="menuLateral"
+        aria-labelledby="menuLateralTitulo"
+    >
+
+        <div class="offcanvas-header">
+
+            <div>
+
+                <h5 class="menu-marca" id="menuLateralTitulo">SIPV</h5>
+
+                <p class="menu-submarca">Audi Center Insurgentes</p>
+
+                <span class="menu-detalle">
+                    Sistema Inteligente de Prevención y Verificación
+                </span>
+
             </div>
 
-        <?php endif; ?>
+            <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="offcanvas"
+                aria-label="Cerrar"
+            ></button>
 
-        <?php if ($errorBD): ?>
+        </div>
 
-            <div class="alert alert-danger">
-                Error en la consulta: <?= h($errorBD) ?>
+
+        <div class="offcanvas-body">
+
+            <div class="menu-titulo">Navegación</div>
+
+            <a href="../../plantaBaja.php" class="menu-link">
+                <i class="fas fa-arrow-left"></i>
+                Volver a Planta baja
+            </a>
+
+            <a href="#" class="menu-link activo">
+                <i class="fas fa-bell"></i>
+                Alarmas de Planta baja
+            </a>
+
+            <div class="menu-titulo mt-4">Módulos</div>
+
+            <a href="../../../../alertas/alertas.php" class="menu-link">
+                <i class="fas fa-bell"></i>
+                Centro de alertas
+            </a>
+
+            <a href="../../../../calendario/index.html" class="menu-link">
+                <i class="fas fa-calendar-alt"></i>
+                Calendario
+            </a>
+
+            <a href="../documentos/documentos.php" class="menu-link">
+                <i class="fas fa-file-alt"></i>
+                Documentos
+            </a>
+
+            <a href="../../../../reportes/reportes.php" class="menu-link">
+                <i class="fas fa-chart-bar"></i>
+                Reportes
+            </a>
+
+        </div>
+
+    </div>
+
+
+
+    <!-- =====================================================
+        CONTENEDOR DE MÉTRICAS
+        ===================================================== -->
+
+    <div class="container-fluid contenedor-metricas">
+
+        <?php if ($mensajeActual): ?>
+            <div class="alert alert-<?= $mensajeActual[0] ?> alert-dismissible fade show" role="alert">
+                <?= htmlspecialchars($mensajeActual[1]) ?>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
             </div>
-
         <?php endif; ?>
 
-        <!-- MÉTRICAS -->
+        <div class="row g-3 mb-4">
 
-        <div class="row g-4 mb-4">
-
+            <!-- CUMPLIMIENTO -->
             <div class="col-lg-3 col-md-6">
-                <div class="tarjeta-metrica tm-verde">
-                    <small>Cumplimiento</small>
-                    <h3 class="coloreado"><?= $cumplimiento ?>%</h3>
+                <div class="card p-3 border-start border-success border-4 shadow-sm">
+                    <small class="text-muted">Cumplimiento</small>
+                    <h3 class="fw-bold text-success m-0">
+                        <?= $cumplimiento ?>%
+                    </h3>
                 </div>
             </div>
 
+            <!-- AL CORRIENTE -->
             <div class="col-lg-3 col-md-6">
-                <div class="tarjeta-metrica tm-verde">
-                    <small>Al corriente</small>
-                    <h3><?= $al_corriente ?></h3>
+                <div class="card p-3 border-start border-success border-4 shadow-sm">
+                    <small class="text-muted">Al corriente</small>
+                    <h3 class="fw-bold m-0">
+                        <?= $al_corriente ?>
+                    </h3>
                 </div>
             </div>
 
+            <!-- POR VENCER -->
             <div class="col-lg-3 col-md-6">
-                <div class="tarjeta-metrica tm-ambar">
-                    <small>Por vencer</small>
-                    <h3><?= $por_vencer ?></h3>
+                <div class="card p-3 border-start border-warning border-4 shadow-sm">
+                    <small class="text-muted">Por vencer</small>
+                    <h3 class="fw-bold text-warning m-0">
+                        <?= $por_vencer ?>
+                    </h3>
                 </div>
             </div>
 
+            <!-- VENCIDOS -->
             <div class="col-lg-3 col-md-6">
-                <div class="tarjeta-metrica tm-rojo">
-                    <small>Vencidos</small>
-                    <h3><?= $vencidos ?></h3>
+                <div class="card p-3 border-start border-danger border-4 shadow-sm">
+                    <small class="text-muted">Vencidos</small>
+                    <h3 class="fw-bold text-danger m-0">
+                        <?= $vencidos ?>
+                    </h3>
                 </div>
             </div>
 
         </div>
 
-        <!-- LISTA DE ALARMAS -->
+    </div>
 
-        <div class="panel-lista" id="panelLista">
 
-            <?php foreach ($lista as $d): ?>
 
-                <?php
+    <!-- =====================================================
+        ENCABEZADO ACTIVOS + BOTÓN AGREGAR
+        ===================================================== -->
 
-                $id = (int)$d['id_alarma'];
+    <div class="container-fluid contenedor-metricas d-flex justify-content-between align-items-center mt-1 pt-3">
 
-                $textoBusqueda = strtolower(
-                    folio($id, $d['numero_folio'] ?? null) . ' ' .
-                    $id . ' ' .
-                    ($d['marca'] ?? '') . ' ' .
-                    ($d['modelo'] ?? '') . ' ' .
-                    $d['nombre_area'] . ' ' .
-                    ($d['tipo_alarma'] ?? '')
-                );
+        <h5 class="titulo-activos">ACTIVOS</h5>
 
-                ?>
+        <a
+            href="agregar_alarma.php"
+            class="btn btn-primary"
+        >
+            <i class="fas fa-plus me-1"></i>
+            Agregar
+        </a>
 
-                <div
-                    class="fila-activo"
-                    data-estado="<?= h($d['estado_seguimiento']) ?>"
-                    data-area="<?= h($d['nombre_area']) ?>"
-                    data-texto="<?= h($textoBusqueda) ?>"
-                    onclick="abrirDetector(<?= $id ?>)"
-                >
+    </div>
 
-                    <div class="d-flex align-items-center gap-3">
 
-                        <div class="icono-activo">
-                            <i class="fas fa-bullhorn"></i>
-                        </div>
 
-                        <div>
+    <!-- =====================================================
+        TABLA DE ALARMAS
+        ===================================================== -->
 
-                            <div class="fila-titulo">
-                                Alarma <?= h($d['tipo_alarma']) ?>
-                            </div>
+    <div class="container-fluid contenedor-metricas">
 
-                            <div class="fila-sub">
+        <div class="row g-4 mt-1">
 
-                                <?= h(implode(' · ', array_filter([
-                                    folio($id, $d['numero_folio'] ?? null),
-                                    $d['nombre_area'],
-                                    trim(($d['marca'] ?? '') . ' ' . ($d['modelo'] ?? ''))
-                                ]))) ?>
+            <div class="col-12">
 
-                            </div>
+                <div class="card shadow-sm">
 
-                        </div>
-
+                    <div class="card-header bg-white">
+                        <h5 class="mb-0">
+                            <i class="fas fa-list me-2 text-primary"></i>
+                            Alarmas de Planta baja
+                        </h5>
                     </div>
 
-                    <div class="fila-derecha">
 
-                        <div class="fila-fecha">
-                            Próx. revisión:
-                            <?= h(fechaCorta($d['fecha_proxima_revision'] ?? null)) ?>
+                    <div class="card-body">
+
+                        <!-- BUSCADOR Y FILTRO -->
+                        <div class="row g-2 mb-3">
+
+                            <div class="col-md-6">
+                                <input
+                                    type="text"
+                                    id="buscadorAlarmas"
+                                    class="form-control"
+                                    placeholder="Buscar por folio, tipo o área..."
+                                >
+                            </div>
+
+                            <div class="col-md-4">
+                                <select id="filtroEstado" class="form-select">
+                                    <option value="">Todos los estados</option>
+                                    <option value="Al corriente">Al corriente</option>
+                                    <option value="Por vencer">Por vencer</option>
+                                    <option value="Vencido">Vencido</option>
+                                    <option value="Sin fecha">Sin fecha</option>
+                                </select>
+                            </div>
+
                         </div>
 
-                        <div class="d-flex gap-2 justify-content-md-end">
 
-                            <span class="estado-pill <?= claseEstado($d['estado_seguimiento']) ?>">
-                                <?= h($d['estado_seguimiento']) ?>
-                            </span>
+                        <!-- TABLA -->
+                        <div class="table-responsive">
 
-                            <button
-                                type="button"
-                                class="btn-eliminar"
-                                onclick="event.stopPropagation(); pedirEliminar(<?= $id ?>)"
+                            <table
+                                class="table table-hover align-middle"
+                                id="tablaAlarmas"
                             >
-                                <i class="fas fa-trash me-1"></i>Eliminar
-                            </button>
+
+                                <thead>
+                                    <tr>
+                                        <th>Folio</th>
+                                        <th>Tipo</th>
+                                        <th>Área</th>
+                                        <th>Próx. revisión</th>
+                                        <th>Estado</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+
+
+                                <tbody>
+
+                                    <?php foreach ($listaAlarmas as $alarma): ?>
+
+                                        <?php
+
+                                        $claseEstado = 'bg-secondary';
+
+                                        if ($alarma['estado'] === 'Al corriente') {
+                                            $claseEstado = 'bg-success';
+                                        } elseif ($alarma['estado'] === 'Por vencer') {
+                                            $claseEstado = 'bg-warning text-dark';
+                                        } elseif ($alarma['estado'] === 'Vencido') {
+                                            $claseEstado = 'bg-danger';
+                                        }
+
+                                        ?>
+
+                                        <tr
+                                            data-estado="<?= htmlspecialchars($alarma['estado']) ?>"
+                                        >
+
+                                            <!-- FOLIO -->
+                                            <td>
+                                                <?= htmlspecialchars($alarma['identificador']) ?>
+                                            </td>
+
+                                            <td><?= htmlspecialchars($alarma['tipo_alarma'] ?: '—') ?></td>
+                                            <td><?= htmlspecialchars($alarma['nombre_area'] ?: '—') ?></td>
+
+                                            <!-- FECHA -->
+                                            <td>
+                                                <?= htmlspecialchars($alarma['fecha_formateada'] ?? '—') ?>
+                                            </td>
+
+                                            <!-- ESTADO -->
+                                            <td>
+                                                <span class="badge <?= $claseEstado ?>">
+                                                    <?= htmlspecialchars($alarma['estado']) ?>
+                                                </span>
+                                            </td>
+
+                                            <!-- ACCIONES (VER + QR) -->
+                                            <td>
+
+                                                <div class="d-flex gap-1">
+
+                                                    <a
+                                                        href="ver_alarmas.php?id=<?= (int) $alarma['id_alarma'] ?>"
+                                                        class="btn btn-outline-primary btn-sm"
+                                                        title="Ver alarma"
+                                                    >
+                                                        <i class="fas fa-eye me-1"></i>
+                                                        Ver
+                                                    </a>
+
+                                                    <a
+                                                        href="editar_alarma.php?id=<?= (int) $alarma['id_alarma'] ?>"
+                                                        class="btn btn-outline-secondary btn-sm"
+                                                        title="Editar alarma"
+                                                    >
+                                                        <i class="fas fa-pen me-1"></i>
+                                                        Editar
+                                                    </a>
+                                                    <button
+                                                        type="button"
+                                                        class="btn btn-outline-dark btn-sm"
+                                                        onclick="mostrarQR(
+                                                            <?= (int) $alarma['id_alarma'] ?>,
+                                                            '<?= htmlspecialchars(
+                                                                $alarma['identificador'],
+                                                                ENT_QUOTES
+                                                            ) ?>'
+                                                        )"
+                                                    >
+                                                        <i class="fas fa-qrcode me-1"></i>
+                                                        QR
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        class="btn btn-outline-danger btn-sm"
+                                                        title="Eliminar alarma"
+                                                        data-id="<?= (int) $alarma['id_alarma'] ?>"
+                                                        data-folio="<?= htmlspecialchars($alarma['identificador'], ENT_QUOTES) ?>"
+                                                        onclick="abrirModalEliminar(this)"
+                                                    >
+                                                        <i class="fas fa-trash me-1"></i>
+                                                        Eliminar
+                                                    </button>
+
+                                                </div>
+
+                                            </td>
+
+                                        </tr>
+
+                                    <?php endforeach; ?>
+
+
+                                    <!-- SIN REGISTROS -->
+                                    <?php if (empty($listaAlarmas)): ?>
+
+                                        <tr data-estado="">
+                                            <td colspan="6" class="text-center text-muted">
+                                                No hay alarmas registrados en Planta baja.
+                                            </td>
+                                        </tr>
+
+                                    <?php endif; ?>
+
+                                </tbody>
+
+                            </table>
 
                         </div>
 
                     </div>
 
                 </div>
-
-            <?php endforeach; ?>
-
-            <div
-                class="sin-resultados"
-                id="sinResultados"
-                style="<?= empty($lista) ? '' : 'display:none;' ?>"
-            >
-
-                <?= empty($lista)
-                    ? 'No hay alarmas sísmicas registradas en Planta Baja.'
-                    : 'No hay alarmas que coincidan con la búsqueda.' ?>
 
             </div>
 
@@ -943,135 +1201,62 @@ $mensajesOk = [
 
     </div>
 
+
+
     <!-- =====================================================
-         MODAL DE INFORMACIÓN, QR E HISTORIAL
-         ===================================================== -->
+        MODAL DEL QR
+        ===================================================== -->
 
-    <div class="modal fade" id="modalDetector" tabindex="-1" aria-hidden="true">
+    <div
+        class="modal fade"
+        id="modalQR"
+        tabindex="-1"
+        aria-hidden="true"
+    >
 
-        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-dialog modal-dialog-centered">
 
             <div class="modal-content">
 
                 <div class="modal-header">
 
                     <h5 class="modal-title">
-
-                        <i class="fas fa-bullhorn me-2" style="color: var(--ambar);"></i>
-
-                        <span id="tituloModal">Alarma</span>
-
-                        <span
-                            id="badgeModal"
-                            class="estado-pill ms-2"
-                            style="padding: 4px 12px; font-size: .85rem;"
-                        ></span>
-
+                        <i class="fas fa-qrcode me-2"></i>
+                        Código QR de la alarma
                     </h5>
-
-                    <!-- X PARA CERRAR INFORMACIÓN -->
 
                     <button
                         type="button"
                         class="btn-close"
+                        data-bs-dismiss="modal"
                         aria-label="Cerrar"
-                        onclick="cerrarModal('modalDetector')">
-                    </button>
+                    ></button>
 
                 </div>
 
-                <div class="modal-body">
 
-                    <ul class="nav nav-tabs mb-3" role="tablist">
+                <div class="modal-body text-center">
 
-                        <li class="nav-item" role="presentation">
+                    <div id="folioQR" class="folio-qr"></div>
 
-                            <button
-                                class="nav-link active"
-                                id="tab-info"
-                                data-bs-toggle="tab"
-                                data-bs-target="#pane-info"
-                                type="button"
-                                role="tab"
-                            >
-                                <i class="fas fa-info-circle me-1"></i>Info
-                            </button>
+                    <div id="contenedorQR"></div>
 
-                        </li>
-
-                        <li class="nav-item" role="presentation">
-
-                            <button
-                                class="nav-link"
-                                id="tab-qr"
-                                data-bs-toggle="tab"
-                                data-bs-target="#pane-qr"
-                                type="button"
-                                role="tab"
-                            >
-                                <i class="fas fa-qrcode me-1"></i>QR
-                            </button>
-
-                        </li>
-
-                        <li class="nav-item" role="presentation">
-
-                            <button
-                                class="nav-link"
-                                id="tab-historial"
-                                data-bs-toggle="tab"
-                                data-bs-target="#pane-historial"
-                                type="button"
-                                role="tab"
-                            >
-                                <i class="fas fa-history me-1"></i>Historial
-                            </button>
-
-                        </li>
-
-                    </ul>
-
-                    <div class="tab-content">
-
-                        <div class="tab-pane fade show active" id="pane-info" role="tabpanel">
-                            <div class="row" id="contenidoInfo"></div>
-                        </div>
-
-                        <div class="tab-pane fade text-center" id="pane-qr" role="tabpanel">
-
-                            <div id="folioQR" class="folio-qr"></div>
-
-                            <div class="caja-qr">
-                                <div id="contenedorQR"></div>
-                            </div>
-
-                            <p class="mt-3 mb-0" style="color: var(--suave);">
-                                Escanea este código para consultar la ficha y el historial de la alarma.
-                            </p>
-
-                        </div>
-
-                        <div class="tab-pane fade" id="pane-historial" role="tabpanel">
-                            <div id="contenidoHistorial"></div>
-                        </div>
-
-                    </div>
+                    <p class="text-muted mt-3 mb-0">
+                        Escanea este código para consultar
+                        la información de la alarma.
+                    </p>
 
                 </div>
+
 
                 <div class="modal-footer">
-
-                    <a id="btnActualizar" href="#" class="btn btn-actualizar">
-                        <i class="fas fa-sync-alt me-1"></i>Actualizar
-                    </a>
-
                     <button
                         type="button"
                         class="btn btn-secondary"
-                        onclick="cerrarModal('modalDetector')">
+                        data-bs-dismiss="modal"
+                    >
                         Cerrar
                     </button>
-
                 </div>
 
             </div>
@@ -1080,375 +1265,170 @@ $mensajesOk = [
 
     </div>
 
-    <!-- =====================================================
-         MODAL ELIMINAR
-         ===================================================== -->
 
-    <div class="modal fade" id="modalEliminar" tabindex="-1" aria-hidden="true">
+
+    <!-- =====================================================
+        MODAL ELIMINAR ALARMA
+        ===================================================== -->
+
+    <div
+        class="modal fade"
+        id="modalEliminar"
+        tabindex="-1"
+        aria-hidden="true"
+    >
 
         <div class="modal-dialog modal-dialog-centered">
 
-            <div class="modal-content">
+            <form method="post" class="modal-content">
 
-                <form method="POST" action="<?= h($URL_ELIMINAR) ?>">
+                <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
+                <input type="hidden" name="accion" value="eliminar_alarma">
+                <input type="hidden" name="id_alarma" id="elimId" value="0">
 
-                    <input type="hidden" name="id_alarma" id="idEliminar" value="">
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="fas fa-trash me-2"></i>
+                        Eliminar alarma
+                    </h5>
+                    <button
+                        type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Cerrar"
+                    ></button>
+                </div>
 
-                    <div class="modal-header border-0 pb-0 align-items-start">
+                <div class="modal-body">
+                    ¿Seguro que quieres eliminar la alarma
+                    <strong id="elimFolio"></strong>?
+                    También se eliminará su historial de revisiones.
+                    Esta acción no se puede deshacer.
+                </div>
 
-                        <h4 class="modal-title d-flex align-items-center gap-3 mt-2">
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        Cancelar
+                    </button>
+                    <button type="submit" class="btn btn-danger">Eliminar</button>
+                </div>
 
-                            <i class="fas fa-exclamation-triangle" style="color: var(--rojo);"></i>
-
-                            Eliminar alarma sísmica
-
-                        </h4>
-
-                        <!-- X PARA CERRAR ELIMINACIÓN -->
-
-                        <button
-                            type="button"
-                            class="btn-cerrar-modal"
-                            aria-label="Cerrar"
-                            onclick="cerrarModal('modalEliminar')"
-                        >
-                            <i class="fas fa-times"></i>
-                        </button>
-
-                    </div>
-
-                    <div class="modal-body">
-
-                        <p class="fs-5 mb-2">
-                            ¿Seguro que quieres eliminar
-                            <strong id="folioEliminar"></strong>?
-                        </p>
-
-                        <p class="mb-0" style="color: var(--suave);">
-                            Se eliminará también su historial de revisiones.
-                            Esta acción no se puede deshacer.
-                        </p>
-
-                    </div>
-
-                    <div class="modal-footer border-0 pt-0">
-
-                        <button
-                            type="button"
-                            class="btn-cancelar"
-                            onclick="cerrarModal('modalEliminar')">
-                            Cancelar
-                        </button>
-
-                        <button type="submit" class="btn-confirmar-eliminar">
-                            <i class="fas fa-trash me-2"></i>Sí, eliminar
-                        </button>
-
-                    </div>
-
-                </form>
-
-            </div>
+            </form>
 
         </div>
 
     </div>
 
-    <!-- BOOTSTRAP JS: CARGAR UNA SOLA VEZ -->
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- BOOTSTRAP JS -->
+    <script
+        src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js">
+    </script>
+
+
+
+    <!-- =====================================================
+        BUSCADOR, FILTRO Y QR
+        ===================================================== -->
 
     <script>
 
-        /* =====================================================
-           DATOS DESDE PHP
-           ===================================================== */
+        /* BUSCADOR */
+        const buscador = document.getElementById('buscadorAlarmas');
 
-        const DETECTORES = <?= json_encode(
-            $datosJS,
-            JSON_UNESCAPED_UNICODE |
-            JSON_HEX_TAG |
-            JSON_HEX_AMP |
-            JSON_HEX_APOS |
-            JSON_HEX_QUOT
-        ) ?>;
-
-        const URL_FICHA = <?= json_encode($URL_FICHA) ?>;
-        const URL_ACTUALIZAR = <?= json_encode($URL_ACTUALIZAR) ?>;
-
-        /* =====================================================
-           INSTANCIAS DE LOS MODALES
-           ===================================================== */
-
-        const elementoModalDetector = document.getElementById('modalDetector');
-        const elementoModalEliminar = document.getElementById('modalEliminar');
-
-        const modalDetectorInstance = new bootstrap.Modal(elementoModalDetector);
-        const modalEliminarInstance = new bootstrap.Modal(elementoModalEliminar);
-
-        /* =====================================================
-           FUNCIÓN PARA CERRAR MODALES
-           ===================================================== */
-
-        function cerrarModal(idModal) {
-
-            const elemento = document.getElementById(idModal);
-
-            if (!elemento) {
-                return;
-            }
-
-            const instancia = bootstrap.Modal.getInstance(elemento);
-
-            if (instancia) {
-                instancia.hide();
-            }
-
-        }
-
-        /* =====================================================
-           FILTROS
-           ===================================================== */
-
-        const buscador = document.getElementById('buscador');
+        /* FILTRO DE ESTADO */
         const filtroEstado = document.getElementById('filtroEstado');
-        const filtroArea = document.getElementById('filtroArea');
-        const filas = document.querySelectorAll('.fila-activo');
-        const sinResultados = document.getElementById('sinResultados');
 
-        const hayDatos = filas.length > 0;
+        /* FILAS DE LA TABLA */
+        const filasTabla = document.querySelectorAll('#tablaAlarmas tbody tr');
 
-        function filtrar() {
 
-            const texto = buscador.value.toLowerCase().trim();
-            const estado = filtroEstado.value;
-            const area = filtroArea.value;
+        /* FUNCIÓN PARA FILTRAR TABLA */
+        function filtrarTabla() {
 
-            let visibles = 0;
+            const textoBusqueda = buscador.value.toLowerCase();
+            const estadoSeleccionado = filtroEstado.value;
 
-            filas.forEach(function(fila) {
+            filasTabla.forEach(function (fila) {
 
-                const coincide =
-                    (texto === '' || (fila.dataset.texto || '').includes(texto)) &&
-                    (estado === '' || fila.dataset.estado === estado) &&
-                    (area === '' || fila.dataset.area === area);
+                const texto = fila.textContent.toLowerCase();
+                const estadoFila = fila.dataset.estado || '';
 
-                fila.style.display = coincide ? '' : 'none';
+                const coincideTexto = texto.includes(textoBusqueda);
 
-                if (coincide) {
-                    visibles++;
-                }
+                const coincideEstado =
+                    estadoSeleccionado === '' ||
+                    estadoFila === estadoSeleccionado;
+
+                fila.style.display =
+                    (coincideTexto && coincideEstado) ? '' : 'none';
 
             });
 
-            sinResultados.style.display =
-                (hayDatos && visibles === 0) ? '' : 'none';
+        }
 
-            if (hayDatos) {
-                sinResultados.textContent =
-                    'No hay alarmas que coincidan con la búsqueda.';
-            }
+        buscador.addEventListener('input', filtrarTabla);
+        filtroEstado.addEventListener('change', filtrarTabla);
+
+
+        /* ELIMINAR ALARMA */
+        function abrirModalEliminar(boton) {
+
+            document.getElementById('elimId').value = boton.dataset.id;
+            document.getElementById('elimFolio').textContent =
+                boton.dataset.folio;
+
+            bootstrap.Modal.getOrCreateInstance(
+                document.getElementById('modalEliminar')
+            ).show();
 
         }
 
-        buscador.addEventListener('input', filtrar);
-        filtroEstado.addEventListener('change', filtrar);
-        filtroArea.addEventListener('change', filtrar);
 
-        /* =====================================================
-           FUNCIONES AUXILIARES
-           ===================================================== */
+        /* GENERAR QR DE LA ALARMA */
+        function mostrarQR(idAlarma, folio) {
 
-        function esc(s) {
+            const contenedorQR = document.getElementById("contenedorQR");
 
-            const d = document.createElement('div');
+            /* LIMPIAR QR ANTERIOR */
+            contenedorQR.innerHTML = "";
 
-            d.textContent =
-                (s === null || s === undefined || s === '')
-                ? '—'
-                : s;
+            /* MOSTRAR FOLIO */
+            document.getElementById("folioQR").textContent =
+                "Alarma: " + folio;
 
-            return d.innerHTML;
+            /* IP DE LA COMPUTADORA CON XAMPP */
+            const ipServidor = "192.168.1.68";
 
-        }
+            /* URL REAL DE LA FICHA DE LA ALARMA (ver_alarmas.php) */
+            const urlAlarma =
+                "http://" +
+                ipServidor +
+                "/recidencias/activos/areas.php/seguimientoplantabaja/alarmas/ver_alarmas.php?id=" +
+                idAlarma;
 
-        function claseEstadoJS(e) {
+            console.log("URL DEL QR:", urlAlarma);
 
-            if (e === 'Al corriente') return 'estado-corriente';
-            if (e === 'Por vencer') return 'estado-porvencer';
-            if (e === 'Vencido') return 'estado-vencido';
+            /* GENERAR QR */
+            new QRCode(contenedorQR, {
+                text: urlAlarma,
+                width: 250,
+                height: 250
+            });
 
-            return 'estado-sinfecha';
+            /* ABRIR MODAL */
+            const modal = new bootstrap.Modal(
+                document.getElementById("modalQR")
+            );
 
-        }
-
-        function claseResultado(r) {
-
-            if (r === 'aprobado') return 'estado-corriente';
-            if (r === 'con_observaciones') return 'estado-porvencer';
-            if (r === 'rechazado') return 'estado-vencido';
-
-            return 'estado-sinfecha';
-
-        }
-
-        function textoResultado(r) {
-
-            return ({
-                aprobado: 'Aprobado',
-                con_observaciones: 'Con observaciones',
-                rechazado: 'Rechazado'
-            })[r] || r;
-
-        }
-
-        function dato(etiqueta, valor, col) {
-
-            return '<div class="' + (col || 'col-md-6') + '">' +
-                '<p class="dato-etiqueta">' + etiqueta + '</p>' +
-                '<p class="dato-valor">' + esc(valor) + '</p>' +
-                '</div>';
-
-        }
-
-        /* =====================================================
-           ABRIR MODAL DE INFORMACIÓN
-           ===================================================== */
-
-        function abrirDetector(id) {
-
-            const d = DETECTORES[id];
-
-            if (!d) return;
-
-            document.getElementById('tituloModal').textContent = d.folio;
-
-            const badge = document.getElementById('badgeModal');
-
-            badge.className =
-                'estado-pill ms-2 ' + claseEstadoJS(d.estado);
-
-            badge.textContent = d.estado;
-
-            /* INFORMACIÓN */
-
-            document.getElementById('contenidoInfo').innerHTML =
-
-                dato('Área', d.area) +
-                dato('Tipo de alarma', d.tipo) +
-                dato('Marca', d.marca) +
-                dato('Modelo', d.modelo) +
-                dato('Estado físico', d.estadoFis) +
-                dato('Fecha de instalación', d.instalacion) +
-                dato('Última revisión', d.ultima) +
-                dato('Próxima revisión', d.proxima) +
-                dato('Observaciones', d.observ, 'col-12');
-
-            /* QR */
-
-            const contQR = document.getElementById('contenedorQR');
-
-            contQR.innerHTML = '';
-
-            document.getElementById('folioQR').textContent =
-                'Alarma: ' + d.folio;
-
-            if (typeof QRCode !== 'undefined') {
-
-                new QRCode(contQR, {
-                    text: URL_FICHA + encodeURIComponent(d.id),
-                    width: 250,
-                    height: 250
-                });
-
-            } else {
-
-                contQR.textContent = 'No se pudo cargar el generador QR.';
-
-            }
-
-            /* ACTUALIZAR */
-
-            document.getElementById('btnActualizar').href =
-                URL_ACTUALIZAR + '?id=' + encodeURIComponent(d.id);
-
-            /* HISTORIAL */
-
-            let html = '';
-
-            if (d.historial.length === 0) {
-
-                html =
-                    '<p class="text-center py-3 mb-0" style="color: var(--suave);">' +
-                    'Esta alarma aún no tiene revisiones registradas.' +
-                    '</p>';
-
-            } else {
-
-                d.historial.forEach(function(h) {
-
-                    html +=
-
-                        '<div class="item-historial">' +
-
-                            '<div class="d-flex justify-content-between align-items-center mb-1">' +
-
-                                '<strong>' + esc(h.tipo) + '</strong>' +
-
-                                '<span class="estado-pill ' +
-                                claseResultado(h.resultado) +
-                                '" style="padding: 3px 8px; font-size: .8rem;">' +
-
-                                    esc(textoResultado(h.resultado)) +
-
-                                '</span>' +
-
-                            '</div>' +
-
-                            '<p class="mb-1" style="font-size: .9rem; color: var(--suave);">' +
-                                'Fecha: ' + esc(h.fecha) +
-                                ' · Próxima: ' + esc(h.proxima) +
-                            '</p>' +
-
-                            (h.observ
-                                ? '<p class="mb-0" style="font-size: .9rem;">' +
-                                    esc(h.observ) +
-                                  '</p>'
-                                : '') +
-
-                        '</div>';
-
-                });
-
-            }
-
-            document.getElementById('contenidoHistorial').innerHTML = html;
-
-            /* MOSTRAR MODAL */
-
-            modalDetectorInstance.show();
-
-        }
-
-        /* =====================================================
-           ELIMINAR ALARMA
-           ===================================================== */
-
-        function pedirEliminar(id) {
-
-            const d = DETECTORES[id];
-
-            if (!d) return;
-
-            document.getElementById('idEliminar').value = d.id;
-
-            document.getElementById('folioEliminar').textContent = d.folio;
-
-            modalEliminarInstance.show();
+            modal.show();
 
         }
 
     </script>
 
+
 </body>
+
 </html>

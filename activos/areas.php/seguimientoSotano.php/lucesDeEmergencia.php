@@ -190,29 +190,6 @@ $flagsJson =
 
 $jsonLista = json_encode($lista, $flagsJson);
 
-
-/* ==========================================================
-   HISTORIAL DE REVISIONES (tb_revisiones)
-   Se agrupa por id de luz: $historial[id_luz] = [revisiones...]
-   ========================================================== */
-
-$historial = [];
-
-$rh = pg_query($conexion, "
-    SELECT id_activo, fecha_revision, tipo_revision, resultado, observaciones
-    FROM public.tb_revisiones
-    WHERE tipo_activo = 'luz_emergencia'
-    ORDER BY fecha_revision DESC, id_revision DESC
-");
-
-if ($rh) {
-    while ($h = pg_fetch_assoc($rh)) {
-        $historial[$h['id_activo']][] = $h;
-    }
-}
-
-$jsonHistorial = json_encode($historial, $flagsJson);
-
 ?>
 
 <!DOCTYPE html>
@@ -240,19 +217,25 @@ $jsonHistorial = json_encode($historial, $flagsJson);
 
     <style>
 
+        /* ==========================================================
+           FONDO BLANCO · BARRA NEGRA · LETRAS NEGRAS
+           Rojo Audi #bb0a21 como color de acento
+           (mismo diseño que extintores y botiquines)
+           ========================================================== */
+
         :root {
-            --bg: #05070b;
-            --panel: #0d1117;
-            --borde: #1c2430;
-            --texto: #f2f4f8;
-            --suave: #8b95a5;
-            --verde: #2fd4a0;
-            --amarillo: #f0b429;
-            --rojo: #ef5b6b;
-            --acento: #d6143c;
+            --bg: #ffffff;
+            --panel: #ffffff;
+            --borde: #e3e6ec;
+            --texto: #111111;
+            --suave: #6c757d;
+            --acento: #bb0a21;
+            --acento-claro: #d40f28;
+            --negro: #111111;
         }
 
         body {
+            padding-top: 100px;
             background: var(--bg);
             color: var(--texto);
             font-family: "Segoe UI", system-ui, sans-serif;
@@ -262,29 +245,155 @@ $jsonHistorial = json_encode($historial, $flagsJson);
             text-decoration: none;
         }
 
-        .barra {
+
+        /* ==========================================================
+           BARRA SUPERIOR (NEGRA, LETRAS BLANCAS)
+           ========================================================== */
+
+        .navbar {
+            background: #0b0b0d !important;
+            border-bottom: 3px solid var(--acento);
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25) !important;
+            min-height: 76px;
+        }
+
+        .navbar .border-start {
+            border-color: rgba(255, 255, 255, 0.3) !important;
+        }
+
+        .navbar .titulo-audi {
+            color: #ffffff;
+            font-weight: 800;
+            font-size: 1.2rem;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+        }
+
+        .navbar .subtitulo-audi {
+            color: #d5d7dd;
+            font-size: 0.8rem;
+        }
+
+        /* BOTÓN HAMBURGUESA */
+
+        .btn-menu {
+            width: 48px;
+            height: 48px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background-color: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
+            font-size: 1.25rem;
             display: flex;
-            justify-content: space-between;
             align-items: center;
-            padding: 18px 28px;
-            border-bottom: 1px solid var(--borde);
+            justify-content: center;
+            transition: background-color 0.15s ease, transform 0.15s ease;
         }
 
-        .barra h1 {
-            font-size: 1.4rem;
-            font-weight: 700;
+        .btn-menu:hover {
+            background-color: var(--acento);
+            border-color: var(--acento);
+            transform: scale(1.05);
+        }
+
+        .btn-menu:focus {
+            outline: none;
+            box-shadow: 0 0 0 0.2rem rgba(187, 10, 33, 0.4);
+        }
+
+
+        /* ==========================================================
+           MENÚ LATERAL (NEGRO, LETRAS BLANCAS)
+           ========================================================== */
+
+        .menu-lateral {
+            width: 310px !important;
+            background: #0b0b0d !important;
+            color: #ffffff;
+            border-right: 4px solid var(--acento);
+        }
+
+        .menu-lateral .offcanvas-header {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+            padding: 22px 20px;
+            align-items: flex-start;
+        }
+
+        .menu-lateral .btn-close {
+            filter: invert(1);
+            opacity: 0.8;
+        }
+
+        .menu-marca {
             margin: 0;
+            font-size: 2rem;
+            font-weight: 900;
+            letter-spacing: 3px;
+            line-height: 1;
+            color: var(--acento);
         }
 
-        .volver {
-            color: var(--suave);
-            display: inline-block;
-            padding: 14px 28px 0;
+        .menu-submarca {
+            margin: 8px 0 0;
+            font-size: 0.85rem;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            color: #ffffff;
         }
 
-        .volver:hover {
-            color: var(--texto);
+        .menu-detalle {
+            font-size: 0.75rem;
+            color: #b5b8c0;
         }
+
+        .menu-titulo {
+            margin: 6px 8px 10px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            text-transform: uppercase;
+            color: #8d909a;
+        }
+
+        .menu-link {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 13px 16px;
+            margin-bottom: 6px;
+            border-radius: 12px;
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 600;
+            transition: background-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .menu-link i {
+            width: 22px;
+            text-align: center;
+            color: var(--acento);
+        }
+
+        .menu-link:hover {
+            background-color: rgba(187, 10, 33, 0.3);
+            color: #ffffff;
+            transform: translateX(4px);
+        }
+
+        .menu-link.activo {
+            background-color: var(--acento);
+            color: #ffffff;
+        }
+
+        .menu-link.activo i {
+            color: #ffffff;
+        }
+
+
+        /* ==========================================================
+           CABECERA Y FILTROS
+           ========================================================== */
 
         .cabecera {
             display: flex;
@@ -292,124 +401,146 @@ $jsonHistorial = json_encode($historial, $flagsJson);
             gap: 12px;
             align-items: center;
             justify-content: space-between;
-            padding: 8px 28px 20px;
+            padding: 8px 24px 20px;
         }
 
         .cabecera h2 {
-            font-size: 1.6rem;
-            font-weight: 700;
+            font-size: 1.4rem;
+            font-weight: 800;
+            letter-spacing: 1px;
+            text-transform: uppercase;
             margin: 0;
+            color: var(--negro);
+            border-left: 5px solid var(--acento);
+            padding-left: 14px;
+        }
+
+        .cabecera h2 i {
+            color: var(--acento) !important;
         }
 
         .filtros {
             display: flex;
             flex-wrap: wrap;
             gap: 10px;
+            align-items: center;
         }
 
         .campo {
-            background: var(--bg);
+            background: #ffffff;
             color: var(--texto);
-            border: 1px solid var(--borde);
-            border-radius: 10px;
-            padding: 10px 14px;
+            border: 1px solid #ced4da;
+            border-radius: 12px;
+            padding: 10px 16px;
             min-width: 160px;
         }
 
+        .campo::placeholder {
+            color: #8a8f98;
+        }
+
         .campo:focus {
-            outline: 2px solid var(--acento);
-            outline-offset: 1px;
+            outline: none;
+            border-color: var(--acento);
+            box-shadow: 0 0 0 0.2rem rgba(187, 10, 33, 0.15);
         }
 
         .btn-agregar {
+            display: inline-flex;
+            align-items: center;
             background: var(--acento);
-            color: #fff;
+            color: #ffffff;
             border-radius: 10px;
-            padding: 10px 18px;
-            font-weight: 600;
+            padding: 10px 22px;
+            font-weight: 700;
             border: 0;
+            cursor: pointer;
+            transition: background-color 0.15s ease;
         }
 
         .btn-agregar:hover {
-            background: #b60f33;
-            color: #fff;
+            background: var(--acento-claro);
+            color: #ffffff;
         }
 
-        /* AVISO (guardado / eliminado / error) */
+
+        /* ==========================================================
+           AVISO (guardado / eliminado / error)
+           ========================================================== */
 
         .aviso {
-            margin: 0 28px 18px;
+            margin: 0 24px 18px;
             padding: 12px 18px;
             border-radius: 12px;
             font-weight: 600;
         }
 
         .aviso-ok {
-            background: #0f2c26;
-            color: var(--verde);
+            background: #dff3e8;
+            color: #0f5132;
+            border: 1px solid #a9dcc0;
         }
 
         .aviso-bad {
-            background: #34161b;
-            color: var(--rojo);
+            background: #fbe0e3;
+            color: #8f0719;
+            border: 1px solid #efa8b0;
         }
+
+
+        /* ==========================================================
+           TARJETAS DE RESUMEN (línea negra gruesa arriba)
+           ========================================================== */
 
         .tarjetas {
             display: grid;
             grid-template-columns: repeat(4, 1fr);
-            gap: 18px;
-            padding: 0 28px 24px;
+            gap: 16px;
+            padding: 0 24px 24px;
         }
 
         .tarjeta {
-            background: var(--panel);
-            border: 1px solid var(--borde);
-            border-top-width: 3px;
-            border-radius: 18px;
-            padding: 22px 26px;
+            background: #ffffff;
+            border: 1.5px solid var(--negro);
+            border-top: 5px solid var(--negro);
+            border-radius: 14px;
+            padding: 10px 18px;
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
         }
 
         .tarjeta small {
-            color: var(--suave);
-            font-size: 1rem;
+            color: var(--negro);
+            font-size: 0.78rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
         }
 
         .tarjeta .num {
-            font-size: 2.1rem;
-            font-weight: 700;
-            line-height: 1.3;
+            font-size: 1.5rem;
+            font-weight: 800;
+            line-height: 1.2;
+            color: var(--negro);
         }
 
-        .t-ok {
-            border-top-color: var(--verde);
-        }
-
-        .t-warn {
-            border-top-color: var(--amarillo);
-        }
-
-        .t-bad {
-            border-top-color: var(--rojo);
-        }
-
-        .c-ok {
-            color: var(--verde);
-        }
-
-        .c-warn {
-            color: var(--amarillo);
-        }
-
+        .c-ok,
+        .c-warn,
         .c-bad {
-            color: var(--rojo);
+            color: var(--negro);
         }
+
+
+        /* ==========================================================
+           LISTADO
+           ========================================================== */
 
         .lista {
-            background: var(--panel);
-            border: 1px solid var(--borde);
-            border-radius: 22px;
-            margin: 0 28px 40px;
-            padding: 14px 36px;
+            background: #ffffff;
+            border: 1.5px solid var(--negro);
+            border-radius: 16px;
+            margin: 0 24px 40px;
+            padding: 6px 28px;
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
         }
 
         .fila {
@@ -417,22 +548,16 @@ $jsonHistorial = json_encode($historial, $flagsJson);
             justify-content: space-between;
             align-items: center;
             gap: 16px;
-            padding: 22px 0;
+            padding: 20px 0;
             border-bottom: 1px solid var(--borde);
-            cursor: pointer;
         }
 
         .fila:last-child {
             border-bottom: 0;
         }
 
-        .fila:hover .titulo {
-            color: var(--acento);
-        }
-
-        .fila:focus-visible {
-            outline: 2px solid var(--acento);
-            outline-offset: 4px;
+        .fila:hover {
+            background: #faf1f2;
         }
 
         .icono {
@@ -441,9 +566,9 @@ $jsonHistorial = json_encode($historial, $flagsJson);
             flex: none;
             display: grid;
             place-items: center;
-            background: #161b24;
+            background: #f1f3f6;
             border-radius: 12px;
-            color: var(--amarillo);
+            color: var(--negro);
             font-size: 1.2rem;
         }
 
@@ -453,8 +578,9 @@ $jsonHistorial = json_encode($historial, $flagsJson);
         }
 
         .titulo {
-            font-size: 1.2rem;
-            font-weight: 600;
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: var(--negro);
         }
 
         .sub {
@@ -463,14 +589,14 @@ $jsonHistorial = json_encode($historial, $flagsJson);
 
         .lado {
             text-align: right;
-            color: var(--suave);
+            color: var(--negro);
         }
 
         .badge-e {
             display: inline-block;
             padding: 6px 14px;
             border-radius: 10px;
-            font-weight: 600;
+            font-weight: 700;
             margin-top: 6px;
         }
 
@@ -488,44 +614,76 @@ $jsonHistorial = json_encode($historial, $flagsJson);
             margin-top: 0;
         }
 
-        .btn-eliminar {
-            background: transparent;
-            color: var(--rojo);
-            border: 1px solid #5a2630;
+        .btn-accion {
+            display: inline-block;
+            text-decoration: none;
+            background: #ffffff;
+            color: var(--negro);
+            border: 1px solid var(--negro);
             border-radius: 10px;
-            padding: 6px 14px;
-            font-weight: 600;
+            padding: 5px 14px;
+            font-weight: 700;
             cursor: pointer;
+            line-height: 1.5;
+        }
+
+        .btn-accion:hover {
+            background: var(--negro);
+            color: #ffffff;
+        }
+
+        /* QR */
+        .btn-accion.btn-qr {
+            border-color: #9aa0aa;
+        }
+
+        .btn-accion.btn-qr:hover {
+            background: #9aa0aa;
+            border-color: #9aa0aa;
+            color: #ffffff;
+        }
+
+        /* Eliminar */
+        .btn-eliminar {
+            color: var(--acento);
+            border-color: var(--acento);
         }
 
         .btn-eliminar:hover {
-            background: #34161b;
-            border-color: var(--rojo);
+            background: var(--acento);
+            border-color: var(--acento);
+            color: #ffffff;
         }
 
-        .btn-eliminar:focus-visible {
-            outline: 2px solid var(--rojo);
+        .btn-accion:focus-visible {
+            outline: 2px solid var(--acento);
             outline-offset: 2px;
         }
 
+        /* ESTADOS */
+
         .b-ok {
-            background: #0f2c26;
-            color: var(--verde);
+            background: #dff3e8;
+            color: #0f5132;
+            border: 1px solid #a9dcc0;
         }
 
         .b-warn {
-            background: #2b2410;
-            color: var(--amarillo);
+            background: #fff3cd;
+            color: #664d03;
+            border: 1px solid #f1d98a;
         }
 
         .b-bad {
-            background: #34161b;
-            color: var(--rojo);
+            background: #fbe0e3;
+            color: #8f0719;
+            border: 1px solid #efa8b0;
         }
 
         .b-none {
-            background: #1c2430;
-            color: var(--suave);
+            background: #e9ecef;
+            color: #343a40;
+            border: 1px solid #ced4da;
         }
 
         .vacio {
@@ -534,27 +692,53 @@ $jsonHistorial = json_encode($historial, $flagsJson);
             padding: 40px 0;
         }
 
-        /* MODAL */
+
+        /* ==========================================================
+           MODALES
+           ========================================================== */
 
         .modal-content {
-            background: var(--panel);
+            background: #ffffff;
             color: var(--texto);
-            border: 1px solid var(--borde);
-            border-radius: 20px;
+            border: none;
+            border-radius: 16px;
+            overflow: hidden;
         }
 
-        .modal-header,
-        .modal-footer {
+        .modal-header {
+            background: #0b0b0d;
+            color: #ffffff;
             border: 0;
+            border-bottom: 3px solid var(--acento);
+            padding: 18px 24px !important;
+        }
+
+        .modal-header .sub {
+            color: #d5d7dd;
+        }
+
+        .modal-header i.fa-exclamation-triangle {
+            color: #ffffff !important;
+        }
+
+        .modal-footer {
+            background: #f4f5f7;
+            border: 0;
+            border-top: 1px solid var(--borde);
         }
 
         .cerrar {
             background: transparent;
-            border: 1px solid var(--borde);
-            color: var(--texto);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            color: #ffffff;
             border-radius: 10px;
             width: 44px;
             height: 44px;
+        }
+
+        .cerrar:hover {
+            background: var(--acento);
+            border-color: var(--acento);
         }
 
         .pestanas {
@@ -565,17 +749,22 @@ $jsonHistorial = json_encode($historial, $flagsJson);
         }
 
         .pestana {
-            background: transparent;
-            color: var(--suave);
-            border: 1px solid var(--borde);
+            background: #ffffff;
+            color: var(--texto);
+            border: 1px solid #ced4da;
             border-radius: 10px;
             padding: 8px 16px;
+            font-weight: 600;
+        }
+
+        .pestana:hover {
+            border-color: var(--acento);
         }
 
         .pestana.activa {
-            color: var(--acento);
+            color: #ffffff;
             border-color: var(--acento);
-            background: #1a0d12;
+            background: var(--acento);
         }
 
         .rejilla {
@@ -591,6 +780,7 @@ $jsonHistorial = json_encode($historial, $flagsJson);
 
         .rejilla strong {
             font-size: 1.1rem;
+            color: var(--negro);
         }
 
         .acciones {
@@ -601,24 +791,26 @@ $jsonHistorial = json_encode($historial, $flagsJson);
         }
 
         .btn-sec {
-            background: transparent;
+            background: #ffffff;
             color: var(--texto);
-            border: 1px solid var(--borde);
+            border: 2px solid var(--negro);
             border-radius: 10px;
-            padding: 9px 16px;
-            font-weight: 600;
+            padding: 8px 18px;
+            font-weight: 700;
         }
 
         .btn-sec:hover {
-            border-color: var(--acento);
-            color: var(--texto);
+            background: var(--negro);
+            border-color: var(--negro);
+            color: #ffffff;
         }
 
         #contenedorQR {
             display: flex;
             justify-content: center;
             padding: 16px;
-            background: #fff;
+            background: #ffffff;
+            border: 1px solid var(--borde);
             border-radius: 14px;
             width: fit-content;
             margin: 12px auto;
@@ -653,6 +845,11 @@ $jsonHistorial = json_encode($historial, $flagsJson);
             margin-top: 2px;
         }
 
+
+        /* ==========================================================
+           RESPONSIVE
+           ========================================================== */
+
         @media (max-width: 992px) {
             .tarjetas {
                 grid-template-columns: repeat(2, 1fr);
@@ -661,24 +858,27 @@ $jsonHistorial = json_encode($historial, $flagsJson);
 
         @media (max-width: 600px) {
 
-            .tarjetas {
-                grid-template-columns: 1fr;
-                padding: 0 14px 20px;
+            body {
+                padding-top: 92px;
             }
 
-            .barra,
+            .tarjetas {
+                grid-template-columns: 1fr;
+                padding: 0 12px 20px;
+            }
+
             .cabecera {
-                padding-left: 14px;
-                padding-right: 14px;
+                padding-left: 12px;
+                padding-right: 12px;
             }
 
             .aviso {
-                margin-left: 14px;
-                margin-right: 14px;
+                margin-left: 12px;
+                margin-right: 12px;
             }
 
             .lista {
-                margin: 0 14px 30px;
+                margin: 0 12px 30px;
                 padding: 6px 16px;
             }
 
@@ -706,15 +906,117 @@ $jsonHistorial = json_encode($historial, $flagsJson);
 
 <body>
 
-    <div class="barra">
-        <h1>Activos</h1>
+    <!-- =====================================================
+         NAVBAR
+         ===================================================== -->
+
+    <nav class="navbar navbar-dark fixed-top">
+
+        <div class="container-fluid">
+
+            <div class="d-flex align-items-center gap-3">
+
+                <!-- BOTÓN HAMBURGUESA -->
+                <button
+                    class="btn-menu"
+                    type="button"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#menuLateral"
+                    aria-controls="menuLateral"
+                    aria-label="Abrir menú"
+                >
+                    <i class="fas fa-bars"></i>
+                </button>
+
+                <div class="border-start ps-3">
+
+                    <h6 class="mb-0 titulo-audi">
+                        Sótano
+                    </h6>
+
+                    <small class="subtitulo-audi">
+                        Luces de emergencia
+                    </small>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </nav>
+
+
+    <!-- =====================================================
+         MENÚ LATERAL (BOTÓN HAMBURGUESA)
+         ===================================================== -->
+
+    <div
+        class="offcanvas offcanvas-start menu-lateral"
+        tabindex="-1"
+        id="menuLateral"
+        aria-labelledby="menuLateralTitulo"
+    >
+
+        <div class="offcanvas-header">
+
+            <div>
+
+                <h5 class="menu-marca" id="menuLateralTitulo">SIPV</h5>
+
+                <p class="menu-submarca">Audi Center Insurgentes</p>
+
+                <span class="menu-detalle">
+                    Sistema Inteligente de Prevención y Verificación
+                </span>
+
+            </div>
+
+            <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="offcanvas"
+                aria-label="Cerrar"
+            ></button>
+
+        </div>
+
+
+        <div class="offcanvas-body">
+
+            <div class="menu-titulo">Navegación</div>
+
+            <a href="../sotano.php" class="menu-link">
+                <i class="fas fa-arrow-left"></i>
+                Volver al Sótano
+            </a>
+
+            <a href="#" class="menu-link activo">
+                <i class="fas fa-lightbulb"></i>
+                Luces de emergencia
+            </a>
+
+            <div class="menu-titulo mt-4">Módulos</div>
+
+            <a href="../../../alertas/alertas.php" class="menu-link">
+                <i class="fas fa-bell"></i>
+                Centro de alertas
+            </a>
+
+            <a href="../../../calendario/index.html" class="menu-link">
+                <i class="fas fa-calendar-alt"></i>
+                Calendario
+            </a>
+
+            <a href="../../../documentos/documentos.php" class="menu-link">
+                <i class="fas fa-file-alt"></i>
+                Documentos
+            </a>
+
+        </div>
+
     </div>
 
-    <!-- REGRESAR AL SÓTANO -->
-    <a class="volver" href="../sotano.php">
-        <i class="fas fa-arrow-left me-1"></i>
-        Sótano
-    </a>
 
     <!-- CABECERA Y FILTROS -->
 
@@ -834,8 +1136,6 @@ $jsonHistorial = json_encode($historial, $flagsJson);
 
             <div
                 class="fila"
-                tabindex="0"
-                role="button"
                 data-i="<?= $i ?>"
                 data-estado="<?= e($l['estado']) ?>"
                 data-area="<?= e($l['nombre_area']) ?>"
@@ -887,10 +1187,30 @@ $jsonHistorial = json_encode($historial, $flagsJson);
                             <?= e($l['estado']) ?>
                         </span>
 
+                        <!-- BOTÓN VER -->
+                        <a
+                            href="./luces/Ver.php?id=<?= (int) $l['id_luz'] ?>"
+                            class="btn-accion btn-ver"
+                            title="Ver luz de emergencia"
+                        >
+                            <i class="fas fa-eye me-1"></i>
+                            Ver
+                        </a>
+
+                        <!-- BOTÓN QR -->
+                        <button
+                            type="button"
+                            class="btn-accion btn-qr"
+                            title="Ver código QR"
+                        >
+                            <i class="fas fa-qrcode me-1"></i>
+                            QR
+                        </button>
+
                         <!-- BOTÓN ELIMINAR -->
                         <button
                             type="button"
-                            class="btn-eliminar"
+                            class="btn-accion btn-eliminar"
                             title="Eliminar luz de emergencia"
                             data-id="<?= (int) $l['id_luz'] ?>"
                             data-folio="<?= e($l['folio']) ?>"
@@ -922,38 +1242,22 @@ $jsonHistorial = json_encode($historial, $flagsJson);
 
     </div>
 
-    <!-- MODAL DE DETALLE -->
+    <!-- MODAL DEL QR (solo el código, como en botiquines) -->
 
     <div
         class="modal fade"
-        id="modalLuz"
+        id="modalQR"
         tabindex="-1"
         aria-hidden="true"
     >
 
-        <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-dialog modal-dialog-centered">
 
             <div class="modal-content">
 
-                <div class="modal-header align-items-start p-4 pb-0">
+                <div class="modal-header align-items-center p-4 py-3">
 
-                    <div>
-
-                        <h4 class="mb-1" id="mTitulo"></h4>
-
-                        <div class="sub">
-
-                            <span id="mSub"></span>
-
-                            <span
-                                class="badge-e"
-                                id="mBadge"
-                                style="margin:0 0 0 6px"
-                            ></span>
-
-                        </div>
-
-                    </div>
+                    <h5 class="mb-0" id="tituloQR">QR Luz de emergencia</h5>
 
                     <button
                         type="button"
@@ -966,88 +1270,33 @@ $jsonHistorial = json_encode($historial, $flagsJson);
 
                 </div>
 
-                <div class="modal-body p-4">
+                <div class="modal-body p-4 text-center">
 
-                    <div class="pestanas">
+                    <div id="contenedorQR"></div>
 
-                        <button class="pestana activa" data-tab="info">
-                            Info
-                        </button>
+                    <small class="sub d-block">
+                        Escanéalo con el celular (conectado al mismo wifi)
+                    </small>
 
-                        <button class="pestana" data-tab="qr">
-                            <i class="fas fa-qrcode me-1"></i>
-                            QR
-                        </button>
+                    <a
+                        id="mUrlQR"
+                        href="#"
+                        target="_blank"
+                        class="d-block small mt-2"
+                        style="word-break:break-all; color:var(--suave)"
+                    ></a>
 
-                        <button class="pestana" data-tab="hist">
-                            <i class="fas fa-history me-1"></i>
-                            Historial
-                        </button>
+                </div>
 
-                    </div>
+                <div class="modal-footer p-3">
 
-                    <!-- INFORMACIÓN -->
-
-                    <div class="panel-tab activo" id="tab-info">
-
-                        <div class="rejilla" id="mInfo"></div>
-
-                        <div class="acciones">
-
-                            <button
-                                class="btn-sec"
-                                data-tab="qr"
-                            >
-                                QR
-                            </button>
-
-                            <a
-                                class="btn-agregar"
-                                id="mActualizar"
-                                href="#"
-                            >
-                                Actualizar
-                            </a>
-
-                        </div>
-
-                    </div>
-
-                    <!-- CÓDIGO QR -->
-
-                    <div class="panel-tab" id="tab-qr">
-
-                        <div class="text-center">
-
-                            <div
-                                class="mb-2"
-                                id="mFolioQR"
-                                style="font-weight:700"
-                            ></div>
-
-                            <div id="contenedorQR"></div>
-
-                            <small class="sub d-block">
-                                Escanéalo con el celular (conectado al mismo wifi)
-                            </small>
-
-                            <a
-                                id="mUrlQR"
-                                href="#"
-                                target="_blank"
-                                class="d-block small mt-2"
-                                style="word-break:break-all; color:var(--suave)"
-                            ></a>
-
-                        </div>
-
-                    </div>
-
-                    <!-- HISTORIAL -->
-
-                    <div class="panel-tab" id="tab-hist">
-                        <div id="mHist"></div>
-                    </div>
+                    <button
+                        type="button"
+                        class="btn-sec"
+                        data-bs-dismiss="modal"
+                    >
+                        Cerrar
+                    </button>
 
                 </div>
 
@@ -1144,7 +1393,6 @@ $jsonHistorial = json_encode($historial, $flagsJson);
     <script>
 
         const luces = <?= $jsonLista ?>;
-        const historial = <?= $jsonHistorial ?>;
 
         const clases = {
             'Al corriente': 'ok',
@@ -1217,73 +1465,21 @@ $jsonHistorial = json_encode($historial, $flagsJson);
         });
 
         /* ==================================================
-           MODAL
+           QR (solo se abre con el botón QR)
            ================================================== */
 
-        const modal = new bootstrap.Modal(
-            document.getElementById('modalLuz')
+        const modalQR = new bootstrap.Modal(
+            document.getElementById('modalQR')
         );
 
-        let actual = null;
-
-        function dato(label, valor) {
-
-            const d = document.createElement('div');
-
-            const s = document.createElement('small');
-            s.textContent = label;
-
-            const b = document.createElement('strong');
-            b.textContent = valor || '—';
-
-            d.append(s, b);
-
-            return d;
-        }
-
-        /* ==================================================
-           CAMBIAR PESTAÑAS
-           ================================================== */
-
-        function irATab(nombre) {
-
-            document.querySelectorAll('.pestana').forEach(p => {
-
-                p.classList.toggle(
-                    'activa',
-                    p.dataset.tab === nombre
-                );
-
-            });
-
-            document.querySelectorAll('.panel-tab').forEach(p => {
-
-                p.classList.toggle(
-                    'activo',
-                    p.id === 'tab-' + nombre
-                );
-
-            });
-
-            if (nombre === 'qr') {
-                generarQR();
-            }
-
-        }
-
-        /* ==================================================
-           GENERAR CÓDIGO QR
-           (abre la ficha pública con su historial)
-           ================================================== */
-
-        function generarQR() {
+        function mostrarQR(luz) {
 
             const cont = document.getElementById('contenedorQR');
 
             cont.innerHTML = '';
 
-            document.getElementById('mFolioQR').textContent =
-                'Luz de emergencia: ' + actual.folio;
+            document.getElementById('tituloQR').textContent =
+                'QR ' + luz.folio;
 
             /* Si abres el sistema por localhost usa la IP de la red;
                si ya lo abriste por IP, usa esa misma */
@@ -1297,20 +1493,19 @@ $jsonHistorial = json_encode($historial, $flagsJson);
             const urlFicha =
                 location.protocol + '//' + host +
                 '/recidencias/activos/areas.php/seguimientoSotano.php/luces/ficha_luz.php?id=' +
-                encodeURIComponent(actual.id_luz);
+                encodeURIComponent(luz.id_luz);
 
             if (typeof QRCode === 'undefined') {
                 cont.textContent =
                     'No cargó la librería del QR (revisa tu conexión a internet).';
-                return;
+            } else {
+                new QRCode(cont, {
+                    text: urlFicha,
+                    width: 260,
+                    height: 260,
+                    correctLevel: QRCode.CorrectLevel.L
+                });
             }
-
-            new QRCode(cont, {
-                text: urlFicha,
-                width: 260,
-                height: 260,
-                correctLevel: QRCode.CorrectLevel.L
-            });
 
             /* Link escrito debajo del QR para probarlo a mano */
             const enlace = document.getElementById('mUrlQR');
@@ -1318,172 +1513,20 @@ $jsonHistorial = json_encode($historial, $flagsJson);
             enlace.href = urlFicha;
             enlace.textContent = urlFicha;
 
+            modalQR.show();
         }
 
         /* ==================================================
-           HISTORIAL DE REVISIONES
-           ================================================== */
-
-        function pintarHistorial(idLuz) {
-
-            const cont = document.getElementById('mHist');
-
-            cont.innerHTML = '';
-
-            const revs = historial[idLuz] || [];
-
-            if (revs.length === 0) {
-
-                const p = document.createElement('p');
-                p.className = 'sub mb-0';
-                p.textContent = 'Sin revisiones registradas.';
-                cont.appendChild(p);
-
-                return;
-            }
-
-            revs.forEach(r => {
-
-                const d = document.createElement('div');
-                d.className = 'rev';
-
-                const f = document.createElement('span');
-                f.className = 'fecha';
-                f.textContent = r.fecha_revision;
-
-                d.append(
-                    f,
-                    ' · ' + (r.tipo_revision || '—') +
-                    ' · ' + (r.resultado || '—')
-                );
-
-                if (r.observaciones) {
-
-                    const o = document.createElement('div');
-                    o.className = 'obs';
-                    o.textContent = r.observaciones;
-
-                    d.appendChild(o);
-                }
-
-                cont.appendChild(d);
-
-            });
-
-        }
-
-        /* ==================================================
-           ABRIR INFORMACIÓN DE LA LUZ
-           ================================================== */
-
-        function abrir(i) {
-
-            actual = luces[i];
-
-            document.getElementById('mTitulo').textContent =
-                actual.folio + ' · Luz de emergencia ' +
-                (actual.tipo_iluminacion || '');
-
-            document.getElementById('mSub').textContent =
-                actual.nombre_area +
-                (actual.ubicacion_detalle
-                    ? ' · ' + actual.ubicacion_detalle
-                    : '');
-
-            const badge = document.getElementById('mBadge');
-
-            badge.textContent = actual.estado;
-
-            badge.className =
-                'badge-e b-' + clases[actual.estado];
-
-            /* INFORMACIÓN GENERAL */
-
-            const info = document.getElementById('mInfo');
-
-            info.innerHTML = '';
-
-            info.append(
-
-                dato('Tipo', actual.tipo_iluminacion),
-
-                dato('Área', actual.nombre_area),
-
-                dato('Ubicación', actual.ubicacion_detalle),
-
-                dato('Estado', actual.estado),
-
-                dato('Fecha de instalación', actual.fecha_instalacion),
-
-                dato('Última revisión', actual.fecha_ultima_revision),
-
-                dato('Próxima revisión', actual.fecha_txt),
-
-                dato(
-                    'Marca / Modelo',
-                    [actual.marca, actual.modelo]
-                        .filter(Boolean)
-                        .join(' / ')
-                ),
-
-                dato('Duración de batería', actual.duracion_bateria),
-
-                dato('Estado físico', actual.estado_fisico),
-
-                dato('Observaciones', actual.observaciones)
-
-            );
-
-            /* BOTÓN ACTUALIZAR */
-
-            document.getElementById('mActualizar').href =
-                './luces/actualizar_luz.php?id=' +
-                encodeURIComponent(actual.id_luz);
-
-            /* HISTORIAL */
-
-            pintarHistorial(actual.id_luz);
-
-            irATab('info');
-
-            modal.show();
-
-        }
-
-        /* ==================================================
-           EVENTOS DE LAS FILAS
+           BOTÓN QR
            ================================================== */
 
         filas.forEach(f => {
 
-            f.addEventListener('click', () => {
-                abrir(Number(f.dataset.i));
-            });
+            const luz = luces[Number(f.dataset.i)];
 
-            f.addEventListener('keydown', ev => {
-
-                if (ev.key === 'Enter' || ev.key === ' ') {
-
-                    ev.preventDefault();
-
-                    abrir(Number(f.dataset.i));
-
-                }
-
-            });
-
-        });
-
-        /* ==================================================
-           EVENTOS DE LAS PESTAÑAS
-           ================================================== */
-
-        document.querySelectorAll('[data-tab]').forEach(b => {
-
-            b.addEventListener('click', () => {
-
-                irATab(b.dataset.tab);
-
+            f.querySelector('.btn-qr').addEventListener('click', ev => {
+                ev.stopPropagation();
+                mostrarQR(luz);
             });
 
         });

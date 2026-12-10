@@ -1,0 +1,232 @@
+:root {
+    --audi-rojo: #BB0A30;
+    --audi-grafito: #1f1f23;
+    --audi-gris: #f4f6f9;
+}
+
+body {
+    background-color: var(--audi-gris);
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+/* ===== NAVBAR ===== */
+.barra-sirev {
+    background-color: var(--audi-grafito) !important;
+    border-bottom: 4px solid var(--audi-rojo);
+}
+
+.logo-sipv {
+    font-size: 2rem;
+    font-weight: 800;
+    color: var(--audi-rojo);
+    letter-spacing: 2px;
+}
+
+.titulo-audi {
+    font-size: 1.1rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
+/* border-start = Bootstrap 5 (dashboard) / border-left = Bootstrap 4 (calendario) */
+.barra-sirev .border-start,
+.barra-sirev .border-left {
+    border-color: rgba(255, 255, 255, .3) !important;
+}
+
+.barra-sirev .navbar-toggler {
+    border-color: rgba(255, 255, 255, .4);
+}
+
+.barra-sirev .btn-outline-secondary,
+.barra-sirev .btn-outline-danger {
+    color: #fff;
+    border-color: rgba(255, 255, 255, .5);
+}
+
+.barra-sirev .btn-outline-secondary:hover,
+.barra-sirev .btn-outline-danger:hover {
+    background-color: var(--audi-rojo);
+    border-color: var(--audi-rojo);
+    color: #fff;
+}
+
+/* ===== MENÚ LATERAL ===== */
+.menu-header {
+    background-color: var(--audi-grafito);
+    border-bottom: 3px solid var(--audi-rojo);
+}
+
+#offcanvasNavbar .nav-link {
+    color: var(--audi-grafito);
+    border-radius: 6px;
+    padding: 10px 12px;
+}
+
+#offcanvasNavbar .nav-link:hover {
+    background-color: var(--audi-gris);
+    color: var(--audi-rojo);
+}
+
+#offcanvasNavbar .nav-link.active {
+    background-color: var(--audi-rojo);
+    color: #fff;
+}
+
+/* ===== BIENVENIDA ===== */
+.card-bienvenida {
+    border: 0;
+    border-left: 6px solid var(--audi-rojo);
+}
+
+.card-bienvenida h3 {
+    color: var(--audi-grafito);
+}
+
+.card-bienvenida h3 i {
+    color: var(--audi-rojo);
+}
+
+/* ===== TARJETAS KPI ===== */
+.card-metric {
+    border: none;
+    border-top: 4px solid transparent;
+    border-radius: 6px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+    background: #fff;
+}
+
+.card-metric.kpi-total     { border-top-color: #0d6efd; }
+.card-metric.kpi-corriente { border-top-color: #198754; }
+.card-metric.kpi-porvencer { border-top-color: #ffc107; }
+.card-metric.kpi-vencidos  { border-top-color: var(--audi-rojo); }
+
+.icon-shape {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 1.2rem;
+}
+
+/* ===== ENCABEZADOS DE GRÁFICAS ===== */
+.card-header h5 {
+    color: var(--audi-grafito);
+    font-weight: 600;
+}
+
+.card-header i {
+    color: var(--audi-rojo);
+}
+
+/* ==========================================================
+   CALENDARIO (FullCalendar v3)
+   ========================================================== */
+
+/* Contenedor del calendario */
+#CalendarioWeb.fc {
+    background: #fff;
+    padding: 14px;
+    border-radius: 6px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .05);
+    border-top: 4px solid var(--audi-rojo);
+}
+
+/* Título del mes */
+.fc-toolbar h2 {
+    color: var(--audi-grafito);
+    font-weight: 700;
+    text-transform: capitalize;
+}
+
+/* Botones (v3 usa degradado, hay que quitarlo) */
+.fc-button {
+    background-image: none;
+    background-color: #fff;
+    border: 1px solid #ccc;
+    color: var(--audi-grafito);
+    text-shadow: none;
+    box-shadow: none;
+    height: auto;
+    padding: 6px 12px;
+}
+
+.fc-button.fc-state-hover,
+.fc-button:hover {
+    background-color: var(--audi-gris);
+    border-color: var(--audi-rojo);
+    color: var(--audi-rojo);
+}
+
+.fc-button.fc-state-active,
+.fc-button.fc-state-down {
+    background-color: var(--audi-rojo) !important;
+    border-color: var(--audi-rojo) !important;
+    color: #fff !important;
+}
+
+.fc-button.fc-state-disabled {
+    opacity: .5;
+}
+
+/* Encabezado de días */
+.fc th.fc-day-header {
+    background-color: var(--audi-grafito);
+    color: #fff;
+    text-transform: uppercase;
+    font-size: .85rem;
+    letter-spacing: 1px;
+}
+
+/* Día de hoy */
+.fc-today {
+    background-color: rgba(187, 10, 48, .08) !important;
+}
+
+/* Eventos con bordes redondeados */
+.fc-event {
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+/* Alerta de equipos por vencer */
+.alert-warning {
+    border: 0;
+    border-left: 6px solid #ffc107;
+}
+
+/* ===== MODAL DEL CALENDARIO ===== */
+.modal-header {
+    background-color: var(--audi-grafito);
+    color: #fff;
+    border-bottom: 4px solid var(--audi-rojo);
+}
+
+.modal-header .close {
+    color: #fff;
+    text-shadow: none;
+    opacity: .8;
+}
+
+/* ===== OTROS ===== */
+.botonp {
+    background-color: aqua;
+    color: floralwhite;
+    text-decoration: none;
+    padding: auto;
+    display: inline-block;
+}
+
+#modelsChart {
+    max-width: 450px;
+    max-height: 450px;
+    margin: auto;
+}
+
+.bg-blue-accent {
+    background-color: #0d47a1;
+    color: white;
+}

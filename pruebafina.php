@@ -1,8 +1,19 @@
 <?php
+session_start();
+
+// Si no ha iniciado sesión, regresa al login
+/* TEMPORAL: revisión de sesión desactivada
+if (empty($_SESSION['id_usuario'])) {
+    header('Location: index.php');
+    exit;
+}
+*/
+$rolUsuario = $_SESSION['rol'] ?? 'usuario';
+
 // ==========================================
-// USUARIO
+// USUARIO (el que inició sesión)
 // ==========================================
-$usuario = "Fatima";
+$usuario = $_SESSION['nombre'] ?? 'Usuario';
 
 // ==========================================
 // CONEXIÓN
@@ -132,15 +143,109 @@ if ($resultadoTablaActivos) {
     <!-- FONT AWESOME -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
 
-    <!-- CSS DEL PROYECTO -->
-    <link rel="stylesheet" href="style.css">
+    <!-- CSS DEL PROYECTO (siempre después de Bootstrap) -->
+       <link rel="stylesheet" href="style.css?v=<?= time() ?>">
     <link rel="stylesheet" href="botones.css">
+
+    <!-- HAMBURGUESA Y PERFIL EN BLANCO (va al final para ganarle a cualquier otro CSS) -->
+    <style>
+        nav.navbar .navbar-toggler {
+            border: 1px solid rgba(255, 255, 255, 0.5) !important;
+            background-color: rgba(255, 255, 255, 0.08) !important;
+            color: #ffffff !important;
+        }
+        nav.navbar .navbar-toggler:hover {
+            background-color: #bb0a21 !important;
+            border-color: #bb0a21 !important;
+        }
+        nav.navbar .navbar-toggler .navbar-toggler-icon {
+            background-image: url("data:image/svg+xml;charset=utf8,%3Csvg viewBox='0 0 30 30' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath stroke='rgb(255,255,255)' stroke-width='2' stroke-linecap='round' stroke-miterlimit='10' d='M4 7h22M4 15h22M4 23h22'/%3E%3C/svg%3E") !important;
+            background-repeat: no-repeat !important;
+            background-position: center !important;
+            background-size: 100% 100% !important;
+            filter: none !important;
+            opacity: 1 !important;
+        }
+        nav.navbar .navbar-toggler i,
+        nav.navbar .navbar-toggler .fas {
+            color: #ffffff !important;
+        }
+
+        /* ==========================================================
+           MENU LATERAL IGUAL AL DEL CALENDARIO (blanco, encabezado negro)
+           ========================================================== */
+        #offcanvasNavbar {
+            width: 450px !important;
+            max-width: 90vw;
+            background: #ffffff !important;
+            color: #212529 !important;
+            border-right: none !important;
+            box-shadow: 3px 0 15px rgba(0, 0, 0, .15);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        #offcanvasNavbar .offcanvas-header {
+            background: #1f1f23 !important;
+            color: #ffffff !important;
+            padding: 30px 22px !important;
+            border-bottom: 4px solid #bb0a21 !important;
+        }
+        #offcanvasNavbar .offcanvas-title {
+            margin: 0;
+            font-size: 1.3rem !important;
+            font-weight: 400 !important;
+            letter-spacing: 1px !important;
+            text-transform: none !important;
+            color: #ffffff !important;
+        }
+        #offcanvasNavbar .offcanvas-title i { color: #ffffff !important; }
+        #offcanvasNavbar .btn-close { opacity: 1 !important; }
+        #offcanvasNavbar .offcanvas-body { padding: 18px 22px !important; }
+
+        #offcanvasNavbar .nav-link {
+            display: flex;
+            align-items: center;
+            padding: 14px 18px !important;
+            margin-bottom: 3px;
+            color: #0d6efd !important;
+            font-size: 1.05rem !important;
+            font-weight: 400 !important;
+            border-radius: 6px !important;
+            background: transparent !important;
+            transition: all .2s ease;
+        }
+        #offcanvasNavbar .nav-link i {
+            width: 27px;
+            font-size: 1.1rem;
+            margin-right: 12px !important;
+            color: #000000 !important;
+            text-align: center;
+        }
+        #offcanvasNavbar .nav-link:hover { background: #f1f3f5 !important; color: #0a58ca !important; }
+        #offcanvasNavbar .nav-link.active,
+        #offcanvasNavbar .nav-link.active:hover {
+            background: #bb0a21 !important;
+            color: #ffffff !important;
+        }
+        #offcanvasNavbar .nav-link.active i { color: #ffffff !important; }
+
+        #offcanvasNavbar .dropdown-toggle::after { margin-left: 8px; }
+        #offcanvasNavbar .dropdown-menu {
+            position: static !important;
+            transform: none !important;
+            float: none;
+            border: none;
+            background: transparent;
+            padding-left: 25px;
+        }
+        #offcanvasNavbar .dropdown-item { color: #0d6efd; padding: 12px 16px; border-radius: 6px; }
+        #offcanvasNavbar .dropdown-item:hover { background: #f1f3f5; }
+    </style>
 </head>
 
 <body>
 
     <!-- ========== NAVBAR SUPERIOR ========== -->
-    <nav class="navbar navbar-light bg-light shadow-sm fixed-top ">
+    <nav class="navbar navbar-dark barra-sirev shadow-sm fixed-top">
         <div class="container-fluid">
 
             <!-- MENÚ IZQUIERDO -->
@@ -155,8 +260,8 @@ if ($resultadoTablaActivos) {
 
             <!-- INFORMACIÓN DE AUDI -->
             <div class="border-start ps-3 d-none d-md-block">
-                <h6 class="mb-0 titulo-audi">AUDI CENTER INSURGENTES</h6>
-                <small class="text-muted">Sistema Inteligente de Prevención y Verificación</small>
+                <h6 class="mb-0 titulo-audi text-white">AUDI CENTER INSURGENTES</h6>
+                <small class="text-white-50">Sistema Inteligente de Prevención y Verificación</small>
             </div>
 
             <!-- BOTONES DE LA DERECHA -->
@@ -164,17 +269,17 @@ if ($resultadoTablaActivos) {
 
                 <!-- PDF (descarga solo el dashboard) -->
                 <button type="button" id="btnPdf" class="btn btn-outline-secondary btn-sm">
-                    <i class="fas fa-file-pdf text-danger me-1"></i>PDF
+                    <i class="fas fa-file-pdf text-white me-1"></i>PDF
                 </button>
 
                 <!-- PERFIL -->
                 <button class="navbar-toggler btn-sm" type="button" data-bs-toggle="offcanvas" data-bs-target="#offcanvasDerecho">
-                    <i class="fas fa-user-circle"></i>
+                    <i class="fas fa-user-circle text-white"></i>
                 </button>
 
                 <!-- SALIR -->
-                <a href="index.php" class="btn btn-outline-danger btn-sm">
-                    <i class="fas fa-sign-out-alt"></i>Salir
+                <a href="servidor/logout.php" class="btn btn-outline-danger btn-sm">
+                    <i class="fas fa-sign-out-alt me-1"></i>Salir
                 </a>
 
             </div>
@@ -184,7 +289,7 @@ if ($resultadoTablaActivos) {
     <!-- ========== MENÚ LATERAL IZQUIERDO ========== -->
     <div class="offcanvas offcanvas-start" tabindex="-1" id="offcanvasNavbar">
 
-        <div class="offcanvas-header bg-dark text-white">
+        <div class="offcanvas-header menu-header text-white">
             <h5 class="offcanvas-title"><i class="fas fa-shield-alt me-2"></i>SIPV Menu</h5>
             <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" aria-label="Close"></button>
         </div>
@@ -229,28 +334,11 @@ if ($resultadoTablaActivos) {
                 </li>
 
                 <li class="nav-item">
-                    <a class="nav-link" href="#">
+                    <a class="nav-link" href="reportes/reportes.php">
                         <i class="fas fa-chart-bar me-2"></i>Reportes
                     </a>
                 </li>
 
-                <li class="nav-item">
-                    <a class="nav-link" href="#">
-                        <i class="fas fa-users me-2"></i>Usuarios
-                    </a>
-                </li>
-
-                <li class="nav-item dropdown">
-                    <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
-                        <i class="fas fa-cog me-2"></i>Configuración
-                    </a>
-                    <ul class="dropdown-menu">
-                        <li><a class="dropdown-item" href="#">Roles</a></li>
-                        <li><a class="dropdown-item" href="#">Usuarios del sistema</a></li>
-                        <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item" href="#">Preferencias generales</a></li>
-                    </ul>
-                </li>
 
             </ul>
         </div>
@@ -265,11 +353,30 @@ if ($resultadoTablaActivos) {
         </div>
 
         <div class="offcanvas-body">
+
+            <!-- Quién inició sesión -->
+            <div class="d-flex align-items-center mb-3 pb-3 border-bottom">
+                <div class="d-flex align-items-center justify-content-center rounded-circle me-3"
+                     style="width:46px;height:46px;background:#0b0b0d;color:#fff;font-weight:800;font-size:1.2rem;">
+                    <?= htmlspecialchars(mb_strtoupper(mb_substr($usuario, 0, 1))) ?>
+                </div>
+                <div>
+                    <div class="fw-bold"><?= htmlspecialchars($usuario) ?></div>
+                    <div class="small text-muted text-capitalize"><?= htmlspecialchars($rolUsuario) ?></div>
+                </div>
+            </div>
+
             <a href="#" class="d-block mb-3 text-decoration-none text-dark"><i class="fas fa-user me-2"></i>Perfil</a>
-            <a href="#" class="d-block mb-3 text-decoration-none text-dark"><i class="fas fa-sliders-h me-2"></i>Configuración</a>
-            <a href="#" class="d-block mb-3 text-decoration-none text-dark"><i class="fas fa-bell me-2"></i>Notificaciones</a>
+
+            <a href="alertas/alertas.php" class="d-flex align-items-center mb-3 text-decoration-none text-dark">
+                <i class="fas fa-bell me-2"></i>Notificaciones
+                <?php if ($vencidos > 0): ?>
+                    <span class="badge rounded-pill ms-2" style="background:#bb0a21;"><?= (int)$vencidos ?></span>
+                <?php endif; ?>
+            </a>
+
             <hr>
-            <a href="logout.php" class="d-block text-danger text-decoration-none"><i class="fas fa-sign-out-alt me-2"></i>Cerrar sesión</a>
+            <a href="servidor/logout.php" class="d-block text-danger text-decoration-none"><i class="fas fa-sign-out-alt me-2"></i>Cerrar sesión</a>
         </div>
     </div>
 
@@ -277,9 +384,9 @@ if ($resultadoTablaActivos) {
     <div class="container mt-5 pt-5">
 
         <!-- MENSAJE DE BIENVENIDA (NO entra al PDF) -->
-        <div class="card shadow-sm mb-4">
+        <div class="card card-bienvenida shadow-sm mb-4">
             <div class="card-body">
-                <h3 class="text-primary m-0"><i class="fas fa-user-check me-2"></i>Bienvenida, <?= $usuario ?></h3>
+                <h3 class="m-0"><i class="fas fa-user-check me-2"></i>Bienvenido(a), <?= htmlspecialchars($usuario, ENT_QUOTES, 'UTF-8') ?></h3>
                 <p class="text-muted m-0 mt-1">Este es el panel principal del sistema SIPV.</p>
             </div>
         </div>
@@ -292,7 +399,7 @@ if ($resultadoTablaActivos) {
 
                 <!-- TOTAL DE ACTIVOS -->
                 <div class="col-lg-3 col-md-6">
-                    <div class="card card-metric p-3">
+                    <div class="card card-metric kpi-total p-3">
                         <div class="d-flex align-items-center">
                             <div class="icon-shape bg-primary me-3"><i class="fas fa-boxes"></i></div>
                             <div>
@@ -305,7 +412,7 @@ if ($resultadoTablaActivos) {
 
                 <!-- AL CORRIENTE -->
                 <div class="col-lg-3 col-md-6">
-                    <div class="card card-metric p-3">
+                    <div class="card card-metric kpi-corriente p-3">
                         <div class="d-flex align-items-center">
                             <div class="icon-shape bg-success me-3"><i class="fas fa-check-circle"></i></div>
                             <div>
@@ -318,7 +425,7 @@ if ($resultadoTablaActivos) {
 
                 <!-- POR VENCER -->
                 <div class="col-lg-3 col-md-6">
-                    <div class="card card-metric p-3">
+                    <div class="card card-metric kpi-porvencer p-3">
                         <div class="d-flex align-items-center">
                             <div class="icon-shape bg-warning me-3"><i class="fas fa-exclamation-triangle"></i></div>
                             <div>
@@ -331,7 +438,7 @@ if ($resultadoTablaActivos) {
 
                 <!-- VENCIDOS -->
                 <div class="col-lg-3 col-md-6">
-                    <div class="card card-metric p-3">
+                    <div class="card card-metric kpi-vencidos p-3">
                         <div class="d-flex align-items-center">
                             <div class="icon-shape bg-danger me-3"><i class="fas fa-times-circle"></i></div>
                             <div>
@@ -351,7 +458,7 @@ if ($resultadoTablaActivos) {
                 <div class="col-lg-6 col-md-12">
                     <div class="card shadow-sm" style="page-break-inside: avoid;">
                         <div class="card-header bg-white">
-                            <h5 class="mb-0"><i class="fas fa-chart-bar me-2 text-primary"></i>Estado de los Activos</h5>
+                            <h5 class="mb-0"><i class="fas fa-chart-bar me-2"></i>Estado de los Activos</h5>
                         </div>
                         <div class="card-body">
                             <canvas id="graficoActivos"></canvas>
@@ -363,7 +470,7 @@ if ($resultadoTablaActivos) {
                 <div class="col-lg-6 col-md-12">
                     <div class="card shadow-sm" style="page-break-inside: avoid;">
                         <div class="card-header bg-white">
-                            <h5 class="mb-0"><i class="fas fa-boxes me-2 text-primary"></i>Activos por Tipo</h5>
+                            <h5 class="mb-0"><i class="fas fa-boxes me-2"></i>Activos por Tipo</h5>
                         </div>
                         <div class="card-body">
                             <canvas id="graficoPorTipo"></canvas>
@@ -417,6 +524,52 @@ if ($resultadoTablaActivos) {
         };
     </script>
     <script src="graficos.js"></script>
+
+    <!-- BARRAS MAS GRUESAS Y CON NUMERO ENCIMA (para que se vean los activos con pocas piezas) -->
+    <script>
+        (function () {
+            if (typeof Chart === 'undefined' || !Chart.getChart) { return; }
+
+            // Dibuja el número arriba de cada barra
+            const numeroEnBarra = {
+                id: 'numeroEnBarra',
+                afterDatasetsDraw: function (chart) {
+                    const ctx = chart.ctx;
+                    ctx.save();
+                    ctx.font = 'bold 14px Arial';
+                    ctx.fillStyle = '#111111';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'bottom';
+                    chart.data.datasets.forEach(function (ds, i) {
+                        chart.getDatasetMeta(i).data.forEach(function (barra, idx) {
+                            const valor = ds.data[idx];
+                            if (valor === null || valor === undefined) { return; }
+                            ctx.fillText(valor, barra.x, barra.y - 4);
+                        });
+                    });
+                    ctx.restore();
+                }
+            };
+            Chart.register(numeroEnBarra);
+
+            ['graficoPorTipo', 'graficoActivos'].forEach(function (id) {
+                const grafica = Chart.getChart(id);
+                if (!grafica) { return; }
+
+                grafica.data.datasets.forEach(function (ds) {
+                    ds.barPercentage = 0.9;        // barra más ancha
+                    ds.categoryPercentage = 0.95;  // casi sin espacio entre barras
+                    ds.minBarLength = 8;           // aunque valga 1, siempre se ve
+                    ds.maxBarThickness = 90;
+                });
+
+                // un poco de aire arriba para que quepa el número
+                grafica.options.layout = grafica.options.layout || {};
+                grafica.options.layout.padding = { top: 22 };
+                grafica.update();
+            });
+        })();
+    </script>
 
     <!-- BUSCADOR Y FILTRO DE LA TABLA DE ACTIVOS (solo si existen en la página) -->
     <script>

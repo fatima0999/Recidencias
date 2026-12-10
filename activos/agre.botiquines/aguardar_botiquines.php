@@ -7,6 +7,23 @@ $conexion = new Conexion();
 $bd = $conexion->conectar();
 
 
+function mostrarError($titulo, $detalle)
+{
+    http_response_code(500);
+    echo '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">' .
+         '<meta name="viewport" content="width=device-width, initial-scale=1.0">' .
+         '<title>Error</title></head>' .
+         '<body style="font-family:Segoe UI,Arial,sans-serif;padding:40px;color:#111">' .
+         '<div style="max-width:640px;margin:auto;border:1.5px solid #111;border-top:5px solid #bb0a21;border-radius:10px;padding:26px">' .
+         '<h2 style="margin-top:0">' . htmlspecialchars($titulo) . '</h2>' .
+         '<pre style="white-space:pre-wrap;background:#f5f5f7;padding:12px;border-radius:8px">' .
+         htmlspecialchars($detalle) . '</pre>' .
+         '<a href="javascript:history.back()" style="display:inline-block;padding:10px 20px;border:2px solid #bb0a21;color:#bb0a21;border-radius:10px;text-decoration:none;font-weight:700">Regresar al formulario</a>' .
+         '</div></body></html>';
+    exit;
+}
+
+
 // ======================================
 // RECIBIR LOS DATOS DEL BOTIQUÍN
 // ======================================
@@ -84,10 +101,7 @@ if (!$resultadoBotiquin) {
 
     pg_query($bd, "ROLLBACK");
 
-    echo "<h2>Error al guardar el botiquín</h2>";
-    echo pg_last_error($bd);
-
-    exit;
+    mostrarError('No se pudo guardar el botiquín', pg_last_error($bd));
 }
 
 $registroBotiquin = pg_fetch_assoc($resultadoBotiquin);
@@ -158,29 +172,29 @@ if ($errorMedicamentos) {
 
     pg_query($bd, "ROLLBACK");
 
-    echo "<h2>Error al guardar los medicamentos</h2>";
-    echo pg_last_error($bd);
-
-    exit;
+    mostrarError('No se pudieron guardar los medicamentos', pg_last_error($bd));
 }
 
 pg_query($bd, "COMMIT");
 
 
 // ======================================
-// MOSTRAR RESULTADO
+// REGRESAR A LA LISTA DEL PISO
 // ======================================
 
-echo "<h2>Botiquín guardado correctamente</h2>";
+$nivel = '';
+$rNivel = pg_query_params($bd, "SELECT nivel FROM public.tb_areas WHERE id_area = $1", [$id_area]);
 
-echo "ID del botiquín: " . $id_botiquin . "<br>";
-echo "Tipo: " . htmlspecialchars($tipo_botiquin) . "<br>";
-echo "Estado físico: " . htmlspecialchars($estado_fisico) . "<br>";
-echo "Capacidad: " . htmlspecialchars($capacidad) . "<br>";
-echo "Área: " . htmlspecialchars($id_area) . "<br>";
-echo "Fecha de instalación: " . htmlspecialchars($fecha_instalacion) . "<br>";
-echo "Última revisión: " . htmlspecialchars($fecha_ultima_revision) . "<br>";
-echo "Próxima revisión: " . htmlspecialchars($fecha_proxima_revision) . "<br>";
-echo "Medicamentos guardados: " . count($medicamentos) . "<br>";
+if ($rNivel && ($fNivel = pg_fetch_assoc($rNivel))) {
+    $nivel = $fNivel['nivel'];
+}
 
-?>
+$listas = [
+    'Sótano'      => '../areas.php/seguimientoSotano.php/botiquines.php',
+    'Planta Baja' => '../areas.php/seguimientoplantabaja/botiquines.php'
+];
+
+$destino = $listas[$nivel] ?? '../activos.php';
+
+header('Location: ' . $destino . '?msg=botiquin_agregado');
+exit;

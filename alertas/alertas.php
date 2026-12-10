@@ -289,25 +289,26 @@ $totalVencidas = count($vencidas);
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
           rel="stylesheet">
 
+    <!-- ICONOS (para la barra y el menú) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+
     <style>
         :root {
             --azul: #102c46;
             --azul-claro: #174b73;
             --fondo: #f3f6fa;
             --texto: #263445;
+
+            --audi-rojo: #BB0A30;
+            --audi-grafito: #1f1f23;
+            --alto-barra: 78px;
         }
 
         body {
             background: var(--fondo);
             color: var(--texto);
             font-family: Arial, sans-serif;
-        }
-
-        .encabezado {
-            background: linear-gradient(135deg, var(--azul), var(--azul-claro));
-            color: white;
-            padding: 28px 0;
-            box-shadow: 0 4px 15px #102c4620;
+            padding-top: var(--alto-barra);
         }
 
         .contenedor {
@@ -366,64 +367,365 @@ $totalVencidas = count($vencidas);
             vertical-align: middle;
         }
 
-        .boton-volver {
-            color: white;
-            border: 1px solid #ffffff70;
-            border-radius: 8px;
-            padding: 9px 15px;
-            text-decoration: none;
-        }
-
-        .boton-volver:hover {
-            background: #ffffff20;
-            color: white;
-        }
-
         @media (max-width: 768px) {
             .contenedor {
                 padding: 15px;
-            }
-
-            .encabezado {
-                padding: 22px 0;
             }
 
             .numero {
                 font-size: 27px;
             }
         }
+
+        /* =========================================
+           BARRA SUPERIOR SIPV (igual a la del calendario)
+        ========================================= */
+        #barraSIPV {
+            position: fixed; top: 0; left: 0; right: 0;
+            height: var(--alto-barra); box-sizing: border-box;
+            background: var(--audi-grafito);
+            border-bottom: 4px solid var(--audi-rojo);
+            box-shadow: 0 .125rem .25rem rgba(0,0,0,.075);
+            z-index: 1030;
+            display: flex; align-items: center;
+            padding: 0 31px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-size: 1rem; line-height: 1.5; color: #fff;
+        }
+        #barraSIPV .btn-toggler {
+            background: transparent; cursor: pointer;
+            border: 1px solid rgba(255,255,255,.3); border-radius: .25rem;
+            padding: .25rem .75rem; margin-right: 1rem;
+            font-size: 1.25rem; line-height: 1;
+        }
+        #barraSIPV .btn-toggler:focus { outline: none; }
+        #barraSIPV .icono-toggler {
+            display: inline-block; width: 1.5em; height: 1.5em; vertical-align: middle;
+            background: no-repeat center center; background-size: 100% 100%;
+            background-image: url("data:image/svg+xml;charset=utf8,%3Csvg viewBox='0 0 30 30' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath stroke='rgba(255,255,255,0.5)' stroke-width='2' stroke-linecap='round' stroke-miterlimit='10' d='M4 7h22M4 15h22M4 23h22'/%3E%3C/svg%3E");
+        }
+        #barraSIPV .logo-barra {
+            display: inline-block; padding: .3125rem 0; margin-right: 1rem;
+            font-size: 2rem; font-weight: 800; letter-spacing: 2px; line-height: 1.5;
+            color: var(--audi-rojo); text-decoration: none !important; white-space: nowrap;
+        }
+        #barraSIPV .info-barra {
+            border-left: 1px solid rgba(255,255,255,.3); padding-left: 1rem;
+        }
+        #barraSIPV .titulo-audi {
+            margin: 0; font-size: 1.1rem; font-weight: 700; letter-spacing: 1px;
+            line-height: 1.2; color: #fff;
+        }
+        #barraSIPV .subtitulo-audi { font-size: 80%; color: rgba(255,255,255,.6); }
+        #barraSIPV .botones-barra { margin-left: auto; display: flex; align-items: center; }
+        #barraSIPV .btn-barra {
+            display: inline-block; text-align: center; white-space: nowrap; cursor: pointer;
+            padding: .25rem .5rem; font-family: inherit; font-size: .875rem; line-height: 1.5;
+            color: #fff; background: transparent;
+            border: 1px solid rgba(255,255,255,.5); border-radius: .2rem;
+            text-decoration: none !important;
+            transition: color .15s, background-color .15s, border-color .15s;
+        }
+        #barraSIPV .btn-barra + .btn-barra { margin-left: .5rem; }
+        #barraSIPV .btn-barra i { margin-right: .25rem; }
+        #barraSIPV .btn-barra:hover { background: var(--audi-rojo); border-color: var(--audi-rojo); color: #fff; }
+        @media (max-width: 767px) {
+            #barraSIPV .info-barra { display: none; }
+            #barraSIPV { padding: 0 12px; }
+        }
+
+        /* =========================================
+           MENÚ LATERAL SIPV (igual al del calendario)
+        ========================================= */
+        #menuSIPV {
+            position: fixed;
+            top: 0;
+            left: -470px;
+            width: 450px;
+            max-width: 90vw;
+            height: 100%;
+            background: #fff;
+            z-index: 3000;
+            transition: left .3s ease;
+            box-shadow: 3px 0 15px rgba(0,0,0,.15);
+            overflow-y: auto;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #menuSIPV.abierto { left: 0; }
+
+        .menu-sipv-header {
+            background: var(--audi-grafito);
+            color: #fff;
+            padding: 30px 22px;
+            border-bottom: 4px solid var(--audi-rojo);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .menu-sipv-header h5 {
+            margin: 0;
+            font-size: 1.3rem;
+            font-weight: 400;
+            letter-spacing: 1px;
+        }
+
+        .cerrar-menu-sipv {
+            background: transparent;
+            border: none;
+            color: #fff;
+            font-size: 1.4rem;
+            cursor: pointer;
+        }
+
+        .cerrar-menu-sipv:hover { color: var(--audi-rojo); }
+
+        .menu-sipv-contenido { padding: 18px 22px; }
+
+        .menu-sipv-link {
+            display: flex;
+            align-items: center;
+            padding: 14px 18px;
+            margin-bottom: 3px;
+            color: #0d6efd;
+            text-decoration: none !important;
+            font-size: 1.05rem;
+            font-weight: 400;
+            border-radius: 6px;
+            transition: all .2s ease;
+        }
+
+        .menu-sipv-link i {
+            width: 27px;
+            font-size: 1.1rem;
+            margin-right: 12px;
+            color: #000;
+            text-align: center;
+        }
+
+        .menu-sipv-link:hover { background: #f1f3f5; color: #0a58ca; }
+        .menu-sipv-link:hover i { color: #000; }
+
+        .menu-sipv-link.activo { background: var(--audi-rojo); color: #fff; font-weight: 400; }
+        .menu-sipv-link.activo i { color: #fff; }
+        .menu-sipv-link.activo:hover { background: var(--audi-rojo); color: #fff; }
+        .menu-sipv-link.activo:hover i { color: #fff; }
+
+        .menu-sipv-submenu { display: none; padding-left: 25px; }
+        .menu-sipv-submenu.mostrar { display: block; }
+        .menu-sipv-submenu .menu-sipv-link { font-size: 1rem; padding: 12px 16px; }
+
+        .flecha-menu {
+            margin-left: 8px;
+            font-size: .9rem !important;
+            width: auto !important;
+            margin-right: 0 !important;
+            transition: transform .2s ease;
+        }
+        .flecha-menu.girar { transform: rotate(180deg); }
+
+        #fondoMenuSIPV {
+            display: none;
+            position: fixed;
+            top: 0; right: 0; bottom: 0; left: 0;
+            background: rgba(0,0,0,.45);
+            z-index: 2900;
+        }
+        #fondoMenuSIPV.mostrar { display: block; }
+
+        /* ==========================================================
+           ESTILO UNIFICADO SIPV
+           Fondo blanco · barra negra · contornos negros · rojo Audi
+           (el botón y el menú de hamburguesa se quedan como estaban)
+           ========================================================== */
+        :root {
+            --negro: #111111;
+            --acento: #bb0a21;
+            --borde: #e3e6ec;
+        }
+
+        body {
+            background: #ffffff;
+            color: var(--negro);
+            font-family: "Segoe UI", system-ui, Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        /* ----- Barra superior ----- */
+        #barraSIPV {
+            background: #0b0b0d;
+            border-bottom: 3px solid var(--acento);
+            box-shadow: 0 3px 12px rgba(0, 0, 0, .25);
+        }
+        #barraSIPV .logo-barra { font-weight: 900; letter-spacing: 3px; color: var(--acento); }
+        #barraSIPV .titulo-audi { font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; }
+        #barraSIPV .subtitulo-audi { color: #d5d7dd; }
+        #barraSIPV .btn-barra {
+            font-weight: 700; padding: 8px 16px; border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, .45);
+        }
+        #barraSIPV .btn-barra:hover { background: var(--acento); border-color: var(--acento); }
+
+        /* ----- Contenido ----- */
+        .contenedor { max-width: 1800px; padding: 25px 40px; }
+
+        .titulo-pagina {
+            font-size: 1.4rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;
+            margin: 0 0 20px; color: var(--negro);
+            border-left: 5px solid var(--acento); padding-left: 14px;
+        }
+        .titulo-pagina i { color: var(--acento); margin-right: 8px; }
+
+        /* ----- Tarjeta del listado (contorno negro + línea gruesa arriba) ----- */
+        .tabla-contenedor {
+            background: #ffffff;
+            border: 1.5px solid var(--negro);
+            border-top: 5px solid var(--negro);
+            border-radius: 14px;
+            box-shadow: 0 3px 12px rgba(0, 0, 0, .08);
+            overflow: hidden;
+        }
+        .tabla-contenedor > .border-bottom {
+            background: #f1f3f6;
+            border-bottom: 1.5px solid var(--negro) !important;
+        }
+        .tabla-contenedor h2 {
+            font-weight: 800 !important; text-transform: uppercase; letter-spacing: .5px;
+            color: var(--negro);
+        }
+        .tabla-contenedor .text-secondary { color: #495057 !important; }
+        .tabla-contenedor .bi-list-ul { color: var(--acento) !important; }
+
+        /* ----- Tabla ----- */
+        .table thead th {
+            background: #ffffff;
+            color: var(--negro);
+            font-size: 15px;
+            font-weight: 800;
+            letter-spacing: .6px;
+            padding: 18px 15px;
+            border-bottom: 2px solid var(--negro);
+        }
+        .table tbody td { border-color: var(--borde); color: var(--negro); font-size: 1.05rem; padding: 16px 15px; }
+        .table-hover > tbody > tr:hover > * { background: #faf1f2; color: var(--negro); }
+
+        /* ----- Días de atraso: colores suaves ----- */
+        .badge {
+            padding: 7px 14px; border-radius: 10px; font-size: .85rem; font-weight: 700;
+        }
+        .badge.bg-danger {
+            background: #fbe0e3 !important; color: #8f0719 !important; border: 1px solid #efa8b0;
+        }
+        .badge.bg-warning {
+            background: #fff3cd !important; color: #664d03 !important; border: 1px solid #f1d98a;
+        }
+        .badge.bg-secondary {
+            background: #e9ecef !important; color: #343a40 !important; border: 1px solid #ced4da;
+        }
+
+        /* ----- Avisos ----- */
+        .alert { border-radius: 12px; font-weight: 600; }
+
+        @media (max-width: 768px) {
+            .contenedor { padding: 15px 12px; }
+        }
+
+        /* Al imprimir / guardar como PDF no se muestran barra ni menú */
+        @media print {
+            #barraSIPV, #menuSIPV, #fondoMenuSIPV { display: none !important; }
+            body { padding-top: 0; }
+        }
     </style>
 </head>
 
 <body>
 
-<header class="encabezado">
-    <div class="container-fluid px-4">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
-            <div>
-                <div class="small text-uppercase mb-2">
-                    SIPV · Sistema Inteligente de Prevención y Verificación
-                </div>
+<!-- =========================================
+     BARRA SUPERIOR SIPV
+========================================= -->
+<nav id="barraSIPV">
+    <button type="button" class="btn-toggler" id="btnAbrirMenu" aria-label="Abrir menú" aria-expanded="false">
+        <span class="icono-toggler"></span>
+    </button>
 
-                <h1 class="h3 fw-bold mb-2">
-                    <i class="bi bi-exclamation-octagon-fill me-2"></i>
-                    Activos vencidos
-                </h1>
+    <a class="logo-barra" href="../pruebafina.php">SIPV</a>
 
-                <p class="mb-0 text-white-50">
-                    Todos los activos con mantenimiento, recarga o revisión ya superada.
-                </p>
-            </div>
-
-            <a href="../pruebafina.php" class="boton-volver">
-                <i class="bi bi-arrow-left me-2"></i>
-                Menú principal
-            </a>
-        </div>
+    <div class="info-barra">
+        <h6 class="titulo-audi">AUDI CENTER INSURGENTES</h6>
+        <small class="subtitulo-audi">Sistema Inteligente de Prevención y Verificación</small>
     </div>
-</header>
+
+    <div class="botones-barra">
+        <button type="button" class="btn-barra" id="btnPdf"><i class="fas fa-file-pdf"></i> PDF</button>
+        
+    </div>
+</nav>
+
+<!-- =========================================
+     FONDO DEL MENÚ
+========================================= -->
+<div id="fondoMenuSIPV"></div>
+
+<!-- =========================================
+     MENÚ LATERAL SIPV
+========================================= -->
+<aside id="menuSIPV" aria-hidden="true">
+
+    <div class="menu-sipv-header">
+        <h5>
+            <i class="fas fa-shield-halved" style="margin-right:8px;"></i>
+            SIPV Menu
+        </h5>
+        <button type="button" class="cerrar-menu-sipv" id="btnCerrarMenu" aria-label="Cerrar menú">
+            <i class="fas fa-times"></i>
+        </button>
+    </div>
+
+    <div class="menu-sipv-contenido">
+
+        <a href="../pruebafina.php" class="menu-sipv-link">
+            <i class="fas fa-gauge-high"></i>
+            Dashboard
+        </a>
+
+        <a href="../calendario/index.html" class="menu-sipv-link">
+            <i class="fas fa-calendar-days"></i>
+            Calendario
+        </a>
+
+        <a href="../activos/activos.php" class="menu-sipv-link">
+            <i class="fas fa-boxes-stacked"></i>
+            Activos
+        </a>
+
+        <a href="../croquisSotano/principios-basicos/01-js-map/index.html" class="menu-sipv-link">
+            <i class="fas fa-map"></i>
+            Planos
+        </a>
+
+        <a href="alertas.php" class="menu-sipv-link activo">
+            <i class="fas fa-triangle-exclamation"></i>
+            Alertas
+        </a>
+
+        <a href="../mantenimientos/todosactivos.php" class="menu-sipv-link">
+            <i class="fas fa-screwdriver-wrench"></i>
+            Mantenimientos
+        </a>
+
+        <a href="../reportes/reportes.php" class="menu-sipv-link">
+            <i class="fas fa-chart-column"></i>
+            Reportes
+        </a>
+
+    </div>
+
+</aside>
 
 <main class="contenedor">
+
+    <h1 class="titulo-pagina"><i class="fas fa-triangle-exclamation"></i>Centro de alertas</h1>
 
     <?php if ($error !== ''): ?>
         <div class="alert alert-danger">
@@ -516,6 +818,43 @@ $totalVencidas = count($vencidas);
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+/* ========= MENÚ LATERAL SIPV ========= */
+(function () {
+    const menu = document.getElementById("menuSIPV");
+    const fondo = document.getElementById("fondoMenuSIPV");
+    const btnAbrir = document.getElementById("btnAbrirMenu");
+
+    function abrirMenu() {
+        menu.classList.add("abierto");
+        fondo.classList.add("mostrar");
+        menu.setAttribute("aria-hidden", "false");
+        btnAbrir.setAttribute("aria-expanded", "true");
+        document.body.style.overflow = "hidden";
+    }
+
+    function cerrarMenu() {
+        menu.classList.remove("abierto");
+        fondo.classList.remove("mostrar");
+        menu.setAttribute("aria-hidden", "true");
+        btnAbrir.setAttribute("aria-expanded", "false");
+        document.body.style.overflow = "";
+    }
+
+    btnAbrir.addEventListener("click", abrirMenu);
+    document.getElementById("btnCerrarMenu").addEventListener("click", cerrarMenu);
+    fondo.addEventListener("click", cerrarMenu);
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") cerrarMenu();
+    });
+
+    // PDF: abre la ventana de imprimir (ahí eliges "Guardar como PDF")
+    document.getElementById("btnPdf").addEventListener("click", function () {
+        window.print();
+    });
+})();
+</script>
 
 </body>
 </html>

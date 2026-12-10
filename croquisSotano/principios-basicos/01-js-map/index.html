@@ -5,44 +5,147 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mapa SIPV - Croquis</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css">
+<!-- ICONOS (para el menú) -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
 <style>
+    /* ===== PALETA AUDI ===== */
+    :root {
+        --audi-rojo: #BB0A30;
+        --audi-rojo-oscuro: #8f0824;
+        --audi-grafito: #1f1f23;
+        --audi-gris: #f4f6f9;
+        --sombra: 0 4px 14px rgba(0, 0, 0, .28);
+        --alto-barra: 78px;
+    }
+
     html, body { width: 100%; height: 100%; margin: 0; padding: 0; }
-    #map { position: absolute; inset: 0; background: #f2f2f2; }
-    body { overflow: hidden; font-family: Arial, sans-serif; }
+    #map { position: absolute; top: var(--alto-barra); right: 0; bottom: 0; left: 0; background: #e9ecf1; }
+    body { overflow: hidden; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: var(--audi-grafito); }
 
+    /* ===== PANEL DE INSTRUCCIONES (arriba izquierda, compacto) ===== */
     #instrucciones {
-        position: absolute; top: 10px; left: 50px; z-index: 1000;
-        background: white; padding: 12px; border-radius: 8px;
-        box-shadow: 0 1px 6px #777; font-size: 13px; max-width: 270px;
+        position: absolute; top: calc(var(--alto-barra) + 10px); left: 10px; z-index: 1000;
+        background: white; padding: 10px 12px 9px; border-radius: 10px;
+        border-top: 4px solid var(--audi-rojo);
+        box-shadow: var(--sombra); font-size: 12px; line-height: 1.35;
+        width: 235px; box-sizing: border-box;
     }
+    #instrucciones .encabezado-panel {
+        display: flex; align-items: center; gap: 7px;
+        font-weight: 700; font-size: 12px; line-height: 1.2;
+        margin-bottom: 6px;
+    }
+    #instrucciones .logo-sipv {
+        font-size: 17px; font-weight: 800; letter-spacing: 2px;
+        color: var(--audi-rojo);
+    }
+    #instrucciones .texto-ayuda { margin-bottom: 8px; }
+    #instrucciones label { font-size: 12px; }
     #instrucciones select {
-        width: 100%; padding: 6px; margin-top: 6px;
-        border: 1px solid #ccc; border-radius: 5px;
+        width: 100%; padding: 5px; margin-top: 4px;
+        border: 1px solid #c9ced6; border-radius: 6px;
+        font-family: inherit; font-size: 12px; color: var(--audi-grafito);
+        transition: border-color .2s, box-shadow .2s;
+    }
+    #instrucciones select:focus {
+        outline: none; border-color: var(--audi-rojo);
+        box-shadow: 0 0 0 3px rgba(187, 10, 48, .15);
+    }
+    #instrucciones #mensajeEstado { display: block; margin-top: 7px; font-size: 11px; }
+
+
+    /* =========================================
+       BARRA SUPERIOR SIPV (medidas idénticas a la del calendario)
+    ========================================= */
+    #barraSIPV {
+        position: fixed; top: 0; left: 0; right: 0;
+        height: var(--alto-barra); box-sizing: border-box;
+        background: var(--audi-grafito);
+        border-bottom: 4px solid var(--audi-rojo);
+        box-shadow: 0 .125rem .25rem rgba(0,0,0,.075);
+        z-index: 2100;
+        display: flex; align-items: center;
+        padding: 0 31px;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        font-size: 1rem; line-height: 1.5; color: #fff;
+    }
+    #barraSIPV .btn-toggler {
+        background: transparent; cursor: pointer;
+        border: 1px solid rgba(255,255,255,.3); border-radius: .25rem;
+        padding: .25rem .75rem; margin-right: 1rem;
+        font-size: 1.25rem; line-height: 1;
+    }
+    #barraSIPV .btn-toggler:focus { outline: none; }
+    #barraSIPV .icono-toggler {
+        display: inline-block; width: 1.5em; height: 1.5em; vertical-align: middle;
+        background: no-repeat center center; background-size: 100% 100%;
+        background-image: url("data:image/svg+xml;charset=utf8,%3Csvg viewBox='0 0 30 30' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath stroke='rgba(255,255,255,0.5)' stroke-width='2' stroke-linecap='round' stroke-miterlimit='10' d='M4 7h22M4 15h22M4 23h22'/%3E%3C/svg%3E");
+    }
+    #barraSIPV .logo-barra {
+        display: inline-block; padding: .3125rem 0; margin-right: 1rem;
+        font-size: 2rem; font-weight: 800; letter-spacing: 2px; line-height: 1.5;
+        color: var(--audi-rojo); text-decoration: none !important; white-space: nowrap;
+    }
+    #barraSIPV .info-barra {
+        border-left: 1px solid rgba(255,255,255,.3); padding-left: 1rem;
+    }
+    #barraSIPV .titulo-audi {
+        margin: 0; font-size: 1.1rem; font-weight: 700; letter-spacing: 1px;
+        line-height: 1.2; color: #fff;
+    }
+    #barraSIPV .subtitulo-audi { font-size: 80%; color: rgba(255,255,255,.6); }
+    #barraSIPV .botones-barra { margin-left: auto; display: flex; align-items: center; }
+    #barraSIPV .btn-barra {
+        display: inline-block; text-align: center; white-space: nowrap; cursor: pointer;
+        padding: .25rem .5rem; font-family: inherit; font-size: .875rem; line-height: 1.5;
+        color: #fff; background: transparent;
+        border: 1px solid rgba(255,255,255,.5); border-radius: .2rem;
+        text-decoration: none !important;
+        transition: color .15s, background-color .15s, border-color .15s;
+    }
+    #barraSIPV .btn-barra + .btn-barra { margin-left: .5rem; }
+    #barraSIPV .btn-barra i { margin-right: .25rem; }
+    #barraSIPV .btn-barra:hover { background: var(--audi-rojo); border-color: var(--audi-rojo); }
+    @media (max-width: 767px) {
+        #barraSIPV .info-barra { display: none; }
+        #barraSIPV { padding: 0 12px; }
     }
 
+    /* ===== TÍTULO DEL CROQUIS (arriba centro) ===== */
     #tituloCroquis {
-        position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
-        z-index: 1000; background: white; padding: 8px 24px;
-        border-radius: 20px; box-shadow: 0 1px 6px #777;
-        font-size: 20px; font-weight: bold; letter-spacing: 2px;
+        position: absolute; top: calc(var(--alto-barra) + 10px); left: 50%; transform: translateX(-50%);
+        z-index: 1000; background: var(--audi-grafito); color: #fff;
+        padding: 8px 28px; border-radius: 24px;
+        border-bottom: 3px solid var(--audi-rojo);
+        box-shadow: var(--sombra);
+        font-size: 20px; font-weight: 700; letter-spacing: 2px;
         text-align: center;
     }
-    #tituloCroquis small { display: block; font-size: 11px; font-weight: normal; letter-spacing: 0; color: #666; }
+    #tituloCroquis small {
+        display: block; font-size: 11px; font-weight: normal;
+        letter-spacing: 0; color: rgba(255, 255, 255, .7);
+    }
 
+    /* ===== FLECHAS ===== */
     .flecha {
         position: absolute; top: 50%; transform: translateY(-50%);
         z-index: 1000; border: none; cursor: pointer;
-        background: white; color: #333; box-shadow: 0 1px 6px #777;
+        background: var(--audi-grafito); color: #fff; box-shadow: var(--sombra);
         width: 56px; height: 56px; border-radius: 50%;
         font-size: 26px; line-height: 1;
         display: flex; align-items: center; justify-content: center;
-        transition: background 0.15s, color 0.15s;
+        transition: background 0.15s, transform 0.15s;
     }
-    .flecha:hover { background: #0d6efd; color: white; }
-    .flecha small { position: absolute; top: 60px; font-size: 11px; color: #333; font-weight: bold; white-space: nowrap; }
+    .flecha:hover { background: var(--audi-rojo); transform: translateY(-50%) scale(1.08); }
+    .flecha small {
+        position: absolute; top: 60px; font-size: 11px; font-weight: 700;
+        color: var(--audi-grafito); white-space: nowrap;
+        text-shadow: 0 0 4px #fff, 0 0 4px #fff;
+    }
     #btnAnterior { left: 12px; }
     #btnSiguiente { right: 12px; }
 
+    /* ===== PUNTEROS (los colores por tipo NO se tocan) ===== */
     .puntero-activo {
         box-sizing: border-box; width: 14px; height: 14px;
         border: 2px solid white; border-radius: 50%;
@@ -58,48 +161,351 @@
     .color-luz { background: #0dcaf0; }
     .color-hidrante { background: #fd7e14; }
 
-    .popup-extintor { font-family: Arial, sans-serif; min-width: 180px; }
-    .popup-extintor h4 { margin: 0 0 8px; color: #c62828; }
-    .popup-extintor p { margin: 5px 0; font-size: 12px; }
-
-    #panelEdicion {
-        display: none; position: absolute; top: 10px; right: 10px; z-index: 1001;
-        background: white; padding: 15px; width: 250px;
-        border-radius: 8px; box-shadow: 0 1px 6px #777;
+    /* ===== TOOLTIP DEL PUNTERO ===== */
+    .leaflet-tooltip {
+        border: 0; border-top: 3px solid var(--audi-rojo);
+        border-radius: 8px; box-shadow: var(--sombra);
     }
+    .popup-extintor { font-family: 'Segoe UI', system-ui, sans-serif; min-width: 180px; }
+    .popup-extintor h4 { margin: 0 0 8px; color: var(--audi-rojo); }
+    .popup-extintor p { margin: 5px 0; font-size: 12px; color: var(--audi-grafito); }
+
+    /* ===== PANEL DE EDICIÓN (derecha) ===== */
+    #panelEdicion {
+        display: none; position: absolute; top: calc(var(--alto-barra) + 10px); right: 10px; z-index: 1001;
+        background: white; padding: 15px; width: 250px;
+        border-radius: 10px; border-top: 4px solid var(--audi-rojo);
+        box-shadow: var(--sombra);
+    }
+    #panelEdicion h3 { margin: 0 0 10px; font-size: 16px; color: var(--audi-grafito); }
+    #panelEdicion label { font-size: 12px; font-weight: 600; }
     #panelEdicion input, #panelEdicion textarea {
         width: 100%; padding: 7px; margin: 5px 0 10px;
-        box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px;
+        box-sizing: border-box; border: 1px solid #c9ced6; border-radius: 6px;
+        font-family: inherit; background: var(--audi-gris); color: var(--audi-grafito);
     }
-    .boton { padding: 7px 10px; border: none; border-radius: 5px; cursor: pointer; color: white; margin-top: 4px; }
-    .btn-eliminar { background: #dc3545; }
-    .btn-cerrar { background: #6c757d; }
 
+    /* ===== BOTONES ===== */
+    .boton {
+        padding: 7px 12px; border: none; border-radius: 6px; cursor: pointer;
+        color: white; margin-top: 4px; font-family: inherit; font-weight: 600;
+        transition: background .2s, transform .2s;
+    }
+    .boton:hover { transform: translateY(-1px); }
+    .btn-eliminar { background: var(--audi-rojo); }
+    .btn-eliminar:hover { background: var(--audi-rojo-oscuro); }
+    .btn-cerrar { background: var(--audi-grafito); }
+    .btn-cerrar:hover { background: #3a3a40; }
+
+    /* ===== LEYENDA ===== */
     #leyenda {
         position: absolute; bottom: 15px; left: 10px; z-index: 1000;
-        background: white; padding: 10px; border-radius: 7px;
-        box-shadow: 0 1px 5px #777; font-size: 11px;
+        background: white; padding: 10px 12px; border-radius: 10px;
+        border-top: 4px solid var(--audi-rojo);
+        box-shadow: var(--sombra); font-size: 11px;
     }
+    #leyenda strong { color: var(--audi-grafito); letter-spacing: .5px; }
     .elemento-leyenda { display: flex; align-items: center; gap: 7px; margin: 5px 0; }
     .color-leyenda { width: 10px; height: 10px; border-radius: 50%; }
 
+    /* ===== ERROR ===== */
     #errorGlobal {
         display: none; position: absolute; top: 50%; left: 50%;
         transform: translate(-50%, -50%); z-index: 2000;
-        background: #fff3cd; border: 1px solid #ffc107; color: #664d03;
+        background: #fff3cd; border: 1px solid #ffc107; border-left: 6px solid #ffc107;
+        color: #664d03; box-shadow: var(--sombra);
         padding: 20px; border-radius: 8px; max-width: 420px; font-size: 14px;
     }
+
+    /* =========================================
+       MENÚ LATERAL SIPV (igual al del calendario)
+    ========================================= */
+    #menuSIPV {
+        position: fixed;
+        top: 0;
+        left: -470px;
+        width: 450px;
+        max-width: 90vw;
+        height: 100%;
+        background: #fff;
+        z-index: 3000;
+        transition: left .3s ease;
+        box-shadow: 3px 0 15px rgba(0,0,0,.15);
+        overflow-y: auto;
+        box-sizing: border-box;
+    }
+
+    #menuSIPV.abierto { left: 0; }
+
+    .menu-sipv-header {
+        background: var(--audi-grafito);
+        color: #fff;
+        padding: 30px 22px;
+        border-bottom: 4px solid var(--audi-rojo);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .menu-sipv-header h5 {
+        margin: 0;
+        font-size: 1.3rem;
+        font-weight: 400;
+        letter-spacing: 1px;
+    }
+
+    .cerrar-menu-sipv {
+        background: transparent;
+        border: none;
+        color: #fff;
+        font-size: 1.4rem;
+        cursor: pointer;
+    }
+
+    .cerrar-menu-sipv:hover { color: var(--audi-rojo); }
+
+    .menu-sipv-contenido { padding: 18px 22px; }
+
+    .menu-sipv-link {
+        display: flex;
+        align-items: center;
+        padding: 14px 18px;
+        margin-bottom: 3px;
+        color: #0d6efd;
+        text-decoration: none !important;
+        font-size: 1.05rem;
+        font-weight: 400;
+        border-radius: 6px;
+        transition: all .2s ease;
+    }
+
+    .menu-sipv-link i {
+        width: 27px;
+        font-size: 1.1rem;
+        margin-right: 12px;
+        color: #000;
+        text-align: center;
+    }
+
+    .menu-sipv-link:hover { background: #f1f3f5; color: #0a58ca; }
+    .menu-sipv-link:hover i { color: #000; }
+
+    .menu-sipv-link.activo { background: var(--audi-rojo); color: #fff; font-weight: 400; }
+    .menu-sipv-link.activo i { color: #fff; }
+    .menu-sipv-link.activo:hover { background: var(--audi-rojo); color: #fff; }
+    .menu-sipv-link.activo:hover i { color: #fff; }
+
+    .menu-sipv-submenu { display: none; padding-left: 25px; }
+    .menu-sipv-submenu.mostrar { display: block; }
+    .menu-sipv-submenu .menu-sipv-link { font-size: 1rem; padding: 12px 16px; }
+
+    .flecha-menu {
+        margin-left: 8px;
+        font-size: .9rem !important;
+        width: auto !important;
+        margin-right: 0 !important;
+        transition: transform .2s ease;
+    }
+    .flecha-menu.girar { transform: rotate(180deg); }
+
+    #fondoMenuSIPV {
+        display: none;
+        position: fixed;
+        top: 0; right: 0; bottom: 0; left: 0;
+        background: rgba(0,0,0,.45);
+        z-index: 2900;
+    }
+    #fondoMenuSIPV.mostrar { display: block; }
+
+    /* ==========================================================
+       ESTILO UNIFICADO SIPV
+       Fondo blanco · barra negra · contornos negros · rojo Audi
+       (mismo diseño que extintores, botiquines, luces y sótano)
+       ========================================================== */
+    :root {
+        --audi-rojo: #bb0a21;
+        --audi-rojo-oscuro: #8f0719;
+        --audi-grafito: #0b0b0d;
+        --negro: #111111;
+        --alto-barra: 79px;
+        --sombra: 0 3px 12px rgba(0, 0, 0, .18);
+    }
+
+    #map { background: #eef0f4; }
+
+    /* ----- Barra superior ----- */
+    #barraSIPV {
+        background: var(--audi-grafito);
+        border-bottom: 3px solid var(--audi-rojo);
+        box-shadow: 0 3px 12px rgba(0, 0, 0, .25);
+    }
+    #barraSIPV .logo-barra { font-weight: 900; letter-spacing: 3px; }
+    #barraSIPV .titulo-audi { font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; }
+    #barraSIPV .subtitulo-audi { color: #d5d7dd; }
+    #barraSIPV .btn-barra {
+        font-weight: 700; padding: 8px 16px; border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, .45);
+    }
+
+    /* El menú de hamburguesa se queda con su diseño original */
+    .menu-sipv-header { background: #1f1f23; }
+    .menu-sipv-link.activo, .menu-sipv-link.activo:hover { background: #BB0A30; }
+    #barraSIPV .btn-toggler { border-color: rgba(255,255,255,.3); }
+
+    /* ----- Paneles flotantes: contorno negro + línea gruesa arriba ----- */
+    #instrucciones, #leyenda, #panelEdicion {
+        background: #fff;
+        border: 1.5px solid var(--negro);
+        border-top: 5px solid var(--negro);
+        border-radius: 14px;
+        box-shadow: 0 3px 14px rgba(0, 0, 0, .18);
+    }
+    #instrucciones { width: 260px; padding: 12px 14px; }
+    #instrucciones .encabezado-panel { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .4px; }
+    #instrucciones select { border: 1.5px solid #ced4da; border-radius: 10px; padding: 7px 8px; }
+    #instrucciones select:focus { border-color: var(--audi-rojo); box-shadow: 0 0 0 3px rgba(187, 10, 33, .15); }
+    #instrucciones #mensajeEstado {
+        display: block; margin-top: 8px; padding: 6px 10px;
+        background: #f1f3f6; border-radius: 8px; font-weight: 600;
+    }
+
+    #leyenda { padding: 12px 16px; }
+    #leyenda strong { font-size: 11px; font-weight: 800; letter-spacing: .8px; color: var(--negro); }
+    .elemento-leyenda { font-weight: 600; }
+    .color-leyenda { width: 12px; height: 12px; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+
+    #panelEdicion { width: 270px; padding: 16px; }
+    #panelEdicion h3 {
+        font-size: 15px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px;
+        padding-bottom: 8px; border-bottom: 2px solid var(--audi-rojo);
+    }
+    #panelEdicion input, #panelEdicion textarea { border: 1.5px solid #ced4da; border-radius: 10px; background: #f8f9fb; }
+
+    /* ----- Botones del panel ----- */
+    .boton { border-radius: 10px; padding: 8px 16px; font-weight: 700; }
+    .btn-eliminar { background: #fff; color: var(--audi-rojo); border: 2px solid var(--audi-rojo); }
+    .btn-eliminar:hover { background: var(--audi-rojo); color: #fff; }
+    .btn-cerrar { background: #fff; color: var(--negro); border: 2px solid var(--negro); }
+    .btn-cerrar:hover { background: var(--negro); color: #fff; }
+
+    /* ----- Título del croquis ----- */
+    #tituloCroquis {
+        background: var(--audi-grafito); border-bottom: 4px solid var(--audi-rojo);
+        border-radius: 14px; padding: 8px 34px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, .3);
+    }
+
+    /* ----- Flechas ----- */
+    .flecha {
+        background: var(--audi-grafito); border: 2px solid #fff;
+        box-shadow: 0 3px 12px rgba(0, 0, 0, .35);
+    }
+    .flecha:hover { background: var(--audi-rojo); }
+    .flecha small {
+        color: var(--negro); font-weight: 800; text-transform: uppercase; letter-spacing: .5px;
+    }
+
+    /* ----- Punteros ----- */
+    .puntero-activo { width: 16px; height: 16px; border: 2.5px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 2px 5px rgba(0, 0, 0, .45); }
+    .puntero-activo:hover { box-shadow: 0 0 0 1px #111, 0 0 0 5px rgba(187, 10, 33, .35); }
+
+    /* ----- Tooltip ----- */
+    .leaflet-tooltip {
+        border: 1.5px solid var(--negro); border-top: 4px solid var(--audi-rojo);
+        border-radius: 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+    }
+    .popup-extintor h4 { font-weight: 800; text-transform: uppercase; letter-spacing: .5px; }
+
+    /* ----- Error ----- */
+    #errorGlobal { border-radius: 14px; }
 </style>
 </head>
 <body>
 
+<!-- ===== BARRA SUPERIOR SIPV ===== -->
+<nav id="barraSIPV">
+    <button type="button" class="btn-toggler" id="btnAbrirMenu" aria-label="Abrir menú" aria-expanded="false">
+        <span class="icono-toggler"></span>
+    </button>
+
+    <a class="logo-barra" href="../../../pruebafina.php">SIPV</a>
+
+    <div class="info-barra">
+        <h6 class="titulo-audi">AUDI CENTER INSURGENTES</h6>
+        <small class="subtitulo-audi">Sistema Inteligente de Prevención y Verificación</small>
+    </div>
+
+    <div class="botones-barra">
+        <button type="button" class="btn-barra" id="btnPdf"><i class="fas fa-file-pdf"></i> PDF</button>
+    </div>
+</nav>
+
+<!-- ===== FONDO DEL MENÚ ===== -->
+<div id="fondoMenuSIPV"></div>
+
+<!-- ===== MENÚ LATERAL SIPV ===== -->
+<aside id="menuSIPV" aria-hidden="true">
+
+    <div class="menu-sipv-header">
+        <h5>
+            <i class="fas fa-shield-halved" style="margin-right:8px;"></i>
+            SIPV Menu
+        </h5>
+        <button type="button" class="cerrar-menu-sipv" id="btnCerrarMenu" aria-label="Cerrar menú">
+            <i class="fas fa-times"></i>
+        </button>
+    </div>
+
+    <div class="menu-sipv-contenido">
+
+        <a href="../../../pruebafina.php" class="menu-sipv-link">
+            <i class="fas fa-gauge-high"></i>
+            Dashboard
+        </a>
+
+        <a href="../../../calendario/index.html" class="menu-sipv-link">
+            <i class="fas fa-calendar-days"></i>
+            Calendario
+        </a>
+
+        <a href="../../../activos/activos.php" class="menu-sipv-link">
+            <i class="fas fa-boxes-stacked"></i>
+            Activos
+        </a>
+
+        <a href="index.html" class="menu-sipv-link activo">
+            <i class="fas fa-map"></i>
+            Planos
+        </a>
+
+        <a href="../../../alertas/alertas.php" class="menu-sipv-link">
+            <i class="fas fa-triangle-exclamation"></i>
+            Alertas
+        </a>
+
+        <a href="../../../mantenimientos/todosactivos.php" class="menu-sipv-link">
+            <i class="fas fa-screwdriver-wrench"></i>
+            Mantenimientos
+        </a>
+
+        <a href="../../../reportes/reportes.php" class="menu-sipv-link">
+            <i class="fas fa-chart-column"></i>
+            Reportes
+        </a>
+
+    </div>
+
+</aside>
+
+<!-- ===== PANEL DE INSTRUCCIONES ===== -->
 <div id="instrucciones">
-    <button class="boton btn-cerrar" id="btnVolver">← Volver</button><br><br>
-    <strong>Mapa SIPV - Extintores y Activos</strong><br><br>
-    Selecciona un activo y después haz clic en el croquis para colocar su puntero.<br><br>
+    <div class="encabezado-panel">
+        <span class="logo-sipv">SIPV</span>
+        <span>Mapa de Extintores y Activos</span>
+    </div>
+    <div class="texto-ayuda">Selecciona un activo y después haz clic en el croquis para colocar su puntero.</div>
     <label for="tipoActivo"><strong>Activo registrado:</strong></label>
     <select id="tipoActivo"><option value="">Cargando activos...</option></select>
-    <br><br>
     <small id="mensajeEstado">Cargando croquis...</small>
 </div>
 
@@ -138,6 +544,34 @@
 
 <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
 <script>
+/* ========= MENÚ LATERAL SIPV ========= */
+(function () {
+    const menu = document.getElementById("menuSIPV");
+    const fondo = document.getElementById("fondoMenuSIPV");
+    const btnAbrir = document.getElementById("btnAbrirMenu");
+
+    function abrirMenu() {
+        menu.classList.add("abierto");
+        fondo.classList.add("mostrar");
+        menu.setAttribute("aria-hidden", "false");
+        btnAbrir.setAttribute("aria-expanded", "true");
+    }
+
+    function cerrarMenu() {
+        menu.classList.remove("abierto");
+        fondo.classList.remove("mostrar");
+        menu.setAttribute("aria-hidden", "true");
+        btnAbrir.setAttribute("aria-expanded", "false");
+    }
+
+    btnAbrir.addEventListener("click", abrirMenu);
+    document.getElementById("btnCerrarMenu").addEventListener("click", cerrarMenu);
+    fondo.addEventListener("click", cerrarMenu);
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") cerrarMenu();
+    });
+})();
+
 /* ========= CONFIGURACIÓN ========= */
 // Para agregar un croquis nuevo, solo añade una línea aquí.
 // "clave": sin espacios ni acentos (se guarda en la base de datos, no la cambies después).
@@ -153,7 +587,7 @@ const croquis = [
 const URL_OBTENER = "obtener_activos.php";
 const URL_GUARDAR = "guardar_ubicacion.php";
 const URL_ELIMINAR = "eliminar_ubicacion.php";
-const URL_VOLVER = "";   // ejemplo: "../index.php". Vacío = regresa a la página anterior
+const URL_VOLVER = "../../../pruebafina.php";   // Vacío = regresa a la página anterior
 
 const tiposActivos = {
     extintor: { nombre: "Extintor", clase: "color-extintor", color: "#dc3545" },
@@ -537,9 +971,20 @@ document.getElementById("btnEliminar").addEventListener("click", async function 
 
 document.getElementById("btnCerrar").addEventListener("click", cerrarPanel);
 
-document.getElementById("btnVolver").addEventListener("click", function () {
-    if (URL_VOLVER) window.location.href = URL_VOLVER;
-    else window.history.back();
+/* El botón "Volver" ya no existe en la barra (ahora está el logo SIPV y el menú),
+   por eso se revisa antes de usarlo. Antes esta línea marcaba error y detenía
+   todo el script, y la página se quedaba en "CARGANDO...". */
+const btnVolver = document.getElementById("btnVolver");
+if (btnVolver) {
+    btnVolver.addEventListener("click", function () {
+        if (URL_VOLVER) window.location.href = URL_VOLVER;
+        else window.history.back();
+    });
+}
+
+/* ========= PDF (imprime / guarda la vista actual como PDF) ========= */
+document.getElementById("btnPdf").addEventListener("click", function () {
+    window.print();
 });
 
 /* ========= INICIO ========= */

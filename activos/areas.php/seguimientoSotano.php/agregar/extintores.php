@@ -69,165 +69,146 @@ if ($resultadoProveedores === false) {
     <!-- Estilos del popup (incluidos aquí para evitar problemas de ruta o caché) -->
     <style>
 /* ==========================================================
-   POPUP AGREGAR EXTINTOR (mismo estilo que el de botiquín)
+   AGREGAR EXTINTOR - ESTILO UNIFICADO SIPV
+   Fondo blanco · barra negra con línea roja · contornos negros
    ========================================================== */
-
-* {
-    box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
     margin: 0;
     min-height: 100vh;
-    background: #686868;
-    font-family: Arial, Helvetica, sans-serif;
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding: 20px 0;
+    background: #ffffff;
+    color: #111111;
+    font-family: "Segoe UI", system-ui, Tahoma, Geneva, Verdana, sans-serif;
 }
 
-/* Caja rosa del popup */
+/* ----- Página de fondo (el listado de extintores) ----- */
+.fondo-listado {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    border: 0; background: #ffffff; pointer-events: none;
+}
+
+/* ----- Capa oscura ----- */
+.capa-oscura {
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, .60);
+    display: flex; align-items: flex-start; justify-content: center;
+    overflow-y: auto; padding: 28px 16px;
+    animation: aparecer .25s ease;
+}
+
+/* ----- Ventana emergente ----- */
 .modal-box {
     position: relative;
-    width: 100%;
-    max-width: 560px;
-    max-height: calc(100vh - 40px);
-    overflow-y: auto;
-    background: #bf8181;
+    width: 100%; max-width: 760px;
+    margin: auto;
+    background: #ffffff;
+    border: 1.5px solid #111111;
     border-radius: 14px;
-    padding: 28px 38px 32px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .55);
+    overflow: hidden;
+    animation: subir .3s ease;
 }
 
-/* Scroll delgado y oscuro */
-.modal-box::-webkit-scrollbar {
-    width: 8px;
+.modal-encabezado {
+    background: #0b0b0d;
+    border-bottom: 4px solid #bb0a21;
+    color: #ffffff;
+    padding: 20px 28px;
+    display: flex; align-items: center; justify-content: space-between;
 }
+.modal-encabezado h2 {
+    margin: 0; font-size: 1.3rem; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .8px; color: #ffffff;
+}
+.modal-encabezado h2 i { color: #bb0a21; margin-right: 10px; }
+.modal-encabezado small { display: block; font-weight: 400; font-size: .8rem; letter-spacing: 0; text-transform: none; color: #d5d7dd; margin-top: 2px; }
 
-.modal-box::-webkit-scrollbar-thumb {
-    background: #555;
-    border-radius: 6px;
-}
+#close-btn { color: #ffffff; font-size: 22px; text-decoration: none; padding: 4px 8px; }
+#close-btn:hover { color: #bb0a21; }
 
-.modal-box h2 {
-    margin: 0 0 22px;
-    text-align: center;
-    font-size: 28px;
-    color: #000;
-}
+.modal-cuerpo { padding: 26px 30px 28px; }
 
-/* Botón X */
-#close-btn {
-    position: absolute;
-    top: 14px;
-    right: 20px;
-    color: #fff;
-    font-size: 20px;
-    text-decoration: none;
-}
+@keyframes aparecer { from { opacity: 0; } to { opacity: 1; } }
+@keyframes subir { from { opacity: 0; transform: translateY(24px) scale(.97); } to { opacity: 1; transform: none; } }
 
-#close-btn:hover {
-    color: #eee;
-}
+/* Campos en 2 columnas */
+.rejilla { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
 
-/* Campos */
-.campo {
-    margin-bottom: 18px;
-}
+.campo { margin-bottom: 18px; }
 
 .campo label {
-    display: block;
-    margin-bottom: 6px;
-    font-size: 15px;
-    font-weight: bold;
-    color: #000;
+    display: block; margin-bottom: 6px;
+    font-size: .8rem; font-weight: 800; text-transform: uppercase; letter-spacing: .5px;
+    color: #111111;
 }
 
 .campo input,
 .campo select {
-    width: 100%;
-    height: 46px;
-    padding: 0 14px;
-    background: #fff;
-    border: 1px solid #000;
-    border-radius: 8px;
-    font-size: 17px;
-    font-family: inherit;
-    color: #000;
+    width: 100%; height: 46px; padding: 0 14px;
+    background: #ffffff;
+    border: 1.5px solid #ced4da;
+    border-radius: 10px;
+    font-size: 1rem; font-family: inherit; color: #111111;
+    transition: border-color .15s, box-shadow .15s;
 }
-
-.campo input::placeholder {
-    color: #888;
-}
-
+.campo input::placeholder { color: #8a9099; }
 .campo input:focus,
 .campo select:focus {
-    outline: 2px solid #7a3f3f;
-    outline-offset: 1px;
+    outline: none; border-color: #bb0a21;
+    box-shadow: 0 0 0 3px rgba(187, 10, 33, .15);
 }
 
-/* Nota de obligatorios */
-.nota {
-    margin: 4px 0 18px;
-    font-size: 14px;
-    color: #000;
-}
+.nota { margin: 4px 0 18px; font-size: .9rem; color: #495057; }
 
-/* Botones */
-.acciones {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-}
+/* ----- Botones ----- */
+.acciones { display: flex; justify-content: flex-end; gap: 10px; }
 
 .btn-popup {
-    padding: 11px 22px;
-    border: 1px solid #000;
-    border-radius: 8px;
-    font-size: 16px;
-    font-weight: bold;
-    font-family: inherit;
-    text-decoration: none;
-    cursor: pointer;
+    padding: 11px 26px;
+    border-radius: 10px;
+    font-size: 1rem; font-weight: 700; font-family: inherit;
+    text-decoration: none; cursor: pointer;
+    transition: background .15s, color .15s;
 }
+.btn-guardar { background: #ffffff; color: #bb0a21; border: 2px solid #bb0a21; }
+.btn-guardar:hover { background: #bb0a21; color: #ffffff; }
+.btn-cancelar { background: #ffffff; color: #111111; border: 2px solid #111111; }
+.btn-cancelar:hover { background: #111111; color: #ffffff; }
 
-.btn-guardar {
-    background: #333;
-    color: #fff;
+@media (max-width: 700px) {
+    .rejilla { grid-template-columns: 1fr; }
+    .modal-cuerpo { padding: 20px 18px 24px; }
 }
-
-.btn-guardar:hover {
-    background: #000;
-}
-
-.btn-cancelar {
-    background: #fff;
-    color: #000;
-}
-
-.btn-cancelar:hover {
-    background: #eee;
-}
-
     </style>
 </head>
 
 <body>
 
+    <!-- Página de fondo: el listado de extintores, oscurecido -->
+    <iframe class="fondo-listado" src="../extintores.php" tabindex="-1" aria-hidden="true"></iframe>
+
+    <div class="capa-oscura">
+
     <div class="modal-box">
 
-        <!-- Regresar al listado de extintores -->
-        <a href="../extintores.php" id="close-btn" title="Regresar">
-            <i class="fas fa-times"></i>
-        </a>
+        <div class="modal-encabezado">
+            <h2>
+                <i class="fas fa-fire-extinguisher"></i>Agregar extintor
+                <small>Sótano</small>
+            </h2>
+            <!-- Regresar al listado de extintores -->
+            <a href="../extintores.php" id="close-btn" title="Cerrar"><i class="fas fa-times"></i></a>
+        </div>
 
-        <h2>Agregar extintor</h2>
+        <div class="modal-cuerpo">
 
         <form action="agurdar_extintores.php" method="POST" id="formExtintor">
 
             <!-- Identificar el nivel de origen -->
             <input type="hidden" name="nivel_origen" value="Sótano">
+
+            <div class="rejilla">
 
             <div class="campo">
                 <label for="numero_folio">Número de folio *</label>
@@ -320,6 +301,8 @@ body {
                 >
             </div>
 
+            </div>
+
             <p class="nota">Los campos marcados con * son obligatorios.</p>
 
             <div class="acciones">
@@ -329,6 +312,8 @@ body {
 
         </form>
 
+        </div>
+    </div>
     </div>
 
     <script>

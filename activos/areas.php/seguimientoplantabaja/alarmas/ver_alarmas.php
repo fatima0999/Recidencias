@@ -1,210 +1,345 @@
 <?php
+
 /* ==========================================================
-   UBICACIÓN: activos/areas.php/seguimientoplantabaja/sismicas/ver_alarmas.php
-   FICHA DE LA ALARMA SÍSMICA - PLANTA BAJA (se abre al escanear el QR en el celular)
-   Muestra datos + historial de revisiones. Solo lectura.
+   FICHA DE ALARMA (se abre con "Ver" de la lista y con el QR)
+   Ruta: recidencias/activos/areas.php/seguimientoplantabaja/alarmas/ver_alarmas.php
    ========================================================== */
 
 require_once __DIR__ . '/../../../../clases/conexion.php';
 
+$conexionClase = new Conexion();
+$conexion = $conexionClase->conectar();
+
 function h($v): string
 {
-    return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+    return htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
 }
 
-function fmt($f): string
+function fechaCorta($f): string
 {
-    return !empty($f) ? date('d/m/Y', strtotime($f)) : 'No registrada';
-}
-
-$bd = (new Conexion())->conectar();
-
-$id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
-$d  = null;
-
-if ($id) {
-    $r = pg_query_params($bd,
-        "SELECT d.id_alarma, d.tipo_alarma, d.marca, d.modelo,
-                d.estado_fisico, d.fecha_instalacion, d.fecha_ultima_revision,
-                d.fecha_proxima_revision, d.observaciones,
-                a.nombre_area, a.nivel
-         FROM tb_alarmas_emergencia d
-         INNER JOIN tb_areas a ON a.id_area = d.id_area
-         WHERE d.id_alarma = $1
-           AND a.nivel = 'Planta Baja'", [$id]);
-    $d = $r ? pg_fetch_assoc($r) : null;
-}
-
-if (!$d) {
-    http_response_code(404);
-}
-
-/* ---------- ESTADO ---------- */
-$estado = 'Sin fecha';
-$clase  = 'bg-secondary';
-
-if ($d) {
-    $hoy      = date('Y-m-d');
-    $en30Dias = date('Y-m-d', strtotime('+30 days'));
-    $fecha    = $d['fecha_proxima_revision'] ?? null;
-
-    if (empty($fecha))           { $estado = 'Sin fecha';    $clase = 'bg-secondary'; }
-    elseif ($fecha < $hoy)       { $estado = 'Vencido';      $clase = 'bg-danger'; }
-    elseif ($fecha <= $en30Dias) { $estado = 'Por vencer';   $clase = 'bg-warning text-dark'; }
-    else                         { $estado = 'Al corriente'; $clase = 'bg-success'; }
-}
-
-/* ---------- HISTORIAL ---------- */
-$historial = [];
-
-if ($d) {
-    $rh = pg_query_params($bd,
-        "SELECT fecha_revision, fecha_proxima_revision, tipo_revision, resultado,
-                observaciones
-         FROM tb_revisiones
-         WHERE tipo_activo = 'alarmas_emergencia' AND id_activo = $1
-         ORDER BY fecha_revision DESC, id_revision DESC", [$id]);
-
-    if ($rh) {
-        while ($fila = pg_fetch_assoc($rh)) {
-            $historial[] = $fila;
-        }
+    if (empty($f)) {
+        return 'No registrada';
     }
+
+    $o = DateTime::createFromFormat('Y-m-d', substr((string) $f, 0, 10));
+
+    return $o ? $o->format('d/m/Y') : (string) $f;
 }
 
-$etiquetaResultado = [
-    'aprobado'          => ['Aprobado', 'bg-success'],
-    'con_observaciones' => ['Con observaciones', 'bg-warning text-dark'],
-    'rechazado'         => ['Rechazado', 'bg-danger'],
-];
+function valor($v): string
+{
+    return ($v === null || trim((string) $v) === '') ? '—' : (string) $v;
+}
+
+/* Rutas (por si cambian los nombres de tus archivos) */
+$LISTADO    = 'Alarmas.php';
+$ACTUALIZAR = 'editar_alarma.php';
+$NIVEL      = 'Planta Baja';
+
+
+/* ==========================================================
+   VALIDAR ID
+   ========================================================== */
+
+if (!isset($_GET['id']) || !ctype_digit((string) $_GET['id'])) {
+    die('Alarma no válido.');
+}
+
+$idAlarma = (int) $_GET['id'];
+
+
+/* ==========================================================
+   CONSULTAR ALARMA
+   ========================================================== */
+
+$sql = "
+    SELECT h.*, a.nombre_area, a.nivel
+    FROM public.tb_alarmas_emergencia h
+    JOIN public.tb_areas a ON h.id_area = a.id_area
+    WHERE h.id_alarma = $1 AND a.nivel = $2
+";
+
+$resultado = pg_query_params($conexion, $sql, [$idAlarma, $NIVEL]);
+
+if ($resultado === false) {
+    die('Error al consultar la alarma.');
+}
+
+$alarma = pg_fetch_assoc($resultado);
+$folioTxt = $alarma ? 'ALM-' . str_pad((string) $alarma['id_alarma'], 3, '0', STR_PAD_LEFT) : '';
+
+if (!$alarma) {
+    die('La alarma no existe o no pertenece a Planta baja.');
+}
+
+/* ==========================================================
+   ESTADO SEGÚN EL PRÓXIMO MANTENIMIENTO
+   ========================================================== */
+
+$dias = null;
+
+if (!empty($alarma['fecha_proxima_revision'])) {
+    $hoy = new DateTime('today');
+    $prox = new DateTime($alarma['fecha_proxima_revision']);
+    $dias = (int) $hoy->diff($prox)->format('%r%a');
+}
+
+if ($dias === null) {
+    $estado = 'Sin fecha';
+    $clase = 'sinfecha';
+} elseif ($dias < 0) {
+    $estado = 'Vencido';
+    $clase = 'vencido';
+} elseif ($dias <= 30) {
+    $estado = 'Por vencer';
+    $clase = 'porvencer';
+} else {
+    $estado = 'Al corriente';
+    $clase = 'corriente';
+}
+
 ?>
 <!DOCTYPE html>
 <html lang="es">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= $d ? 'Alarma #' . (int) $d['id_alarma'] : 'Alarma no encontrada' ?></title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+    <title>Alarma <?= h($folioTxt) ?> | SIPV</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+
     <style>
-        body { background: #070b14; color: #e5e7eb; }
-        .card { background: #0d1220; border: 1px solid #1c2436; color: #e5e7eb; border-radius: 16px; }
-        .card-header, .card-header.bg-white { background: transparent !important; border-bottom: 1px solid #1c2436; color: #e5e7eb; }
-        .list-group-item { background: transparent; color: #e5e7eb; border-color: #1c2436; }
-        .text-muted { color: #9ca3af !important; }
-        .dato-etiqueta { color: #9ca3af; font-size: .8rem; margin-bottom: 0; }
-        .dato-valor { font-weight: 500; margin-bottom: .75rem; }
+        :root {
+            --negro: #0b0b0d;
+            --rojo: #bb0a21;
+        }
+
+        body {
+            background: #f8f9fa;
+            color: #111111;
+            font-family: "Segoe UI", system-ui, sans-serif;
+        }
+
+        .franja {
+            height: 8px;
+            background: var(--negro);
+            border-bottom: 3px solid var(--rojo);
+            box-sizing: content-box;
+        }
+
+        .contenedor {
+            max-width: 1290px;
+            margin: 30px auto 40px;
+            padding: 0 16px;
+        }
+
+        .tarjeta {
+            background: #fff;
+            border: 1.5px solid #111;
+            border-top: 5px solid #111;
+            border-radius: 6px;
+            margin-bottom: 30px;
+        }
+
+        .tarjeta-titulo {
+            text-align: center;
+            padding: 26px 20px 22px;
+        }
+
+        .tarjeta-titulo h1 {
+            font-size: 2.2rem;
+            font-weight: 500;
+            margin: 0;
+        }
+
+        .tarjeta-titulo .folio {
+            font-size: 1.9rem;
+            font-weight: 700;
+            color: var(--rojo);
+            line-height: 1.3;
+        }
+
+        .encabezado {
+            background: #f6f6f6;
+            border-bottom: 1.5px solid #111;
+            padding: 14px 20px;
+            font-weight: 700;
+            font-size: 1.15rem;
+        }
+
+        .cuerpo {
+            padding: 20px 20px 6px;
+        }
+
+        .campo {
+            margin-bottom: 22px;
+        }
+
+        .campo strong {
+            display: block;
+            font-size: 1.1rem;
+        }
+
+        .campo span {
+            display: block;
+            font-size: 1.05rem;
+        }
+
+        .badge-e {
+            display: inline-block;
+            padding: 6px 14px;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: .85rem;
+            margin-top: 8px;
+        }
+
+        .b-corriente { background: #e3f6ec; color: #0f6b3a; }
+        .b-porvencer { background: #fff4d6; color: #8a5a00; }
+        .b-vencido   { background: #fde4e7; color: #a3081c; }
+        .b-sinfecha  { background: #eceef2; color: #4b5563; }
+
+        .acciones {
+            text-align: center;
+            padding: 20px;
+        }
+
+        .btn-actualizar,
+        .btn-regresar {
+            border-width: 2px;
+            font-weight: 700;
+            padding: 8px 20px;
+            margin: 0 3px;
+        }
+
+        .btn-actualizar {
+            --bs-btn-color: var(--rojo);
+            --bs-btn-border-color: var(--rojo);
+            --bs-btn-hover-bg: var(--rojo);
+            --bs-btn-hover-border-color: var(--rojo);
+            --bs-btn-hover-color: #fff;
+            --bs-btn-active-bg: var(--rojo);
+            --bs-btn-active-border-color: var(--rojo);
+            --bs-btn-active-color: #fff;
+        }
+
+        .btn-regresar {
+            --bs-btn-color: #111;
+            --bs-btn-border-color: #111;
+            --bs-btn-hover-bg: #111;
+            --bs-btn-hover-border-color: #111;
+            --bs-btn-hover-color: #fff;
+            --bs-btn-active-bg: #111;
+            --bs-btn-active-border-color: #111;
+            --bs-btn-active-color: #fff;
+        }
     </style>
 </head>
 
 <body>
 
-    <div class="container py-3" style="max-width: 640px;">
+    <div class="franja"></div>
 
-        <a href="../alarmas.php" class="btn btn-outline-light btn-sm mb-3">
-            <i class="fas fa-arrow-left me-1"></i> Volver
-        </a>
+    <div class="contenedor">
 
-        <?php if (!$d): ?>
+        <!-- ENCABEZADO -->
+        <div class="tarjeta tarjeta-titulo">
+            <h1>Alarma</h1>
+            <div class="folio"><?= h($folioTxt) ?></div>
+            <span class="badge-e b-<?= h($clase) ?>"><?= h($estado) ?></span>
+        </div>
 
-            <div class="alert alert-danger mt-4">
-                No se encontró la alarma solicitada en Planta Baja.
+        <?php if ($dias !== null && $dias < 0): ?>
+            <div class="alert alert-danger">
+                <strong>Revisión vencida.</strong> Hace <?= abs($dias) ?> día(s).
             </div>
-
-        <?php else: ?>
-
-            <!-- ENCABEZADO -->
-            <div class="card shadow-sm mb-3">
-                <div class="card-body d-flex justify-content-between align-items-center">
-                    <div>
-                        <h5 class="mb-0"><i class="fas fa-bell me-2"></i>Alarma #<?= (int) $d['id_alarma'] ?></h5>
-                        <small class="text-muted"><?= h($d['nombre_area']) ?> · <?= h($d['nivel']) ?></small>
-                    </div>
-                    <span class="badge <?= $clase ?> fs-6"><?= h($estado) ?></span>
-                </div>
+        <?php elseif ($dias !== null && $dias <= 30): ?>
+            <div class="alert alert-warning">
+                La próxima revisión es en <?= $dias ?> día(s).
             </div>
-
-            <!-- DATOS -->
-            <div class="card shadow-sm mb-3">
-                <div class="card-header bg-white">
-                    <strong><i class="fas fa-info-circle me-2 text-primary"></i>Información</strong>
-                </div>
-                <div class="card-body">
-                    <div class="row">
-                        <div class="col-6">
-                            <p class="dato-etiqueta">Tipo</p>
-                            <p class="dato-valor"><?= h($d['tipo_alarma'] ?: '—') ?></p>
-                        </div>
-                        <div class="col-6">
-                            <p class="dato-etiqueta">Estado físico</p>
-                            <p class="dato-valor"><?= h($d['estado_fisico'] ?: '—') ?></p>
-                        </div>
-                        <div class="col-6">
-                            <p class="dato-etiqueta">Marca</p>
-                            <p class="dato-valor"><?= h($d['marca'] ?: '—') ?></p>
-                        </div>
-                        <div class="col-6">
-                            <p class="dato-etiqueta">Modelo</p>
-                            <p class="dato-valor"><?= h($d['modelo'] ?: '—') ?></p>
-                        </div>
-                        <div class="col-4">
-                            <p class="dato-etiqueta">Instalación</p>
-                            <p class="dato-valor"><?= h(fmt($d['fecha_instalacion'])) ?></p>
-                        </div>
-                        <div class="col-4">
-                            <p class="dato-etiqueta">Última revisión</p>
-                            <p class="dato-valor"><?= h(fmt($d['fecha_ultima_revision'])) ?></p>
-                        </div>
-                        <div class="col-4">
-                            <p class="dato-etiqueta">Próxima revisión</p>
-                            <p class="dato-valor"><?= h(fmt($d['fecha_proxima_revision'])) ?></p>
-                        </div>
-                        <?php if (!empty($d['observaciones'])): ?>
-                            <div class="col-12">
-                                <p class="dato-etiqueta">Observaciones</p>
-                                <p class="dato-valor"><?= h($d['observaciones']) ?></p>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
+        <?php elseif ($dias === null): ?>
+            <div class="alert alert-secondary">
+                Esta alarma no tiene fecha de próxima revisión registrada.
             </div>
+        <?php endif; ?>
 
-            <!-- HISTORIAL -->
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-white">
-                    <strong><i class="fas fa-history me-2 text-primary"></i>Historial de revisiones</strong>
-                </div>
+        <!-- INFORMACIÓN -->
+        <div class="tarjeta">
+            <div class="encabezado">Información de la alarma</div>
 
-                <?php if (empty($historial)): ?>
-                    <div class="card-body text-center text-muted">
-                        Esta alarma aún no tiene revisiones registradas.
+            <div class="cuerpo">
+                <div class="row">
+                    <div class="col-md-6 campo">
+                        <strong>Folio</strong>
+                        <span><?= h($folioTxt) ?></span>
                     </div>
-                <?php else: ?>
-                    <ul class="list-group list-group-flush">
-                        <?php foreach ($historial as $h): ?>
-                            <?php [$txtRes, $claseRes] = $etiquetaResultado[$h['resultado']] ?? [$h['resultado'], 'bg-secondary']; ?>
-                            <li class="list-group-item">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <strong><?= h(fmt($h['fecha_revision'])) ?></strong>
-                                    <span class="badge <?= $claseRes ?>"><?= h($txtRes) ?></span>
-                                </div>
-                                <small class="text-muted d-block">
-                                    <?= h(ucfirst($h['tipo_revision'])) ?> · Próxima: <?= h(fmt($h['fecha_proxima_revision'])) ?>
-                                </small>
-                                <?php if (!empty($h['observaciones'])): ?>
-                                    <small class="d-block"><?= h($h['observaciones']) ?></small>
-                                <?php endif; ?>
-                            </li>
-                        <?php endforeach; ?>
-                    </ul>
+                    <div class="col-md-6 campo">
+                        <strong>Tipo de alarma</strong>
+                        <span><?= h(valor($alarma['tipo_alarma'])) ?></span>
+                    </div>
+                    <div class="col-md-6 campo">
+                        <strong>Marca</strong>
+                        <span><?= h(valor($alarma['marca'])) ?></span>
+                    </div>
+                    <div class="col-md-6 campo">
+                        <strong>Modelo</strong>
+                        <span><?= h(valor($alarma['modelo'])) ?></span>
+                    </div>
+                    <div class="col-md-6 campo">
+                        <strong>Estado físico</strong>
+                        <span><?= h(valor($alarma['estado_fisico'])) ?></span>
+                    </div>
+                    <div class="col-md-6 campo">
+                        <strong>Piso</strong>
+                        <span><?= h(valor($alarma['nivel'])) ?></span>
+                    </div>
+                    <div class="col-md-6 campo">
+                        <strong>Área</strong>
+                        <span><?= h(valor($alarma['nombre_area'])) ?></span>
+                    </div>
+                    <div class="col-md-6 campo">
+                        <strong>Fecha de instalación</strong>
+                        <span><?= h(fechaCorta($alarma['fecha_instalacion'])) ?></span>
+                    </div>
+                    <div class="col-md-6 campo">
+                        <strong>Última revisión</strong>
+                        <span><?= h(fechaCorta($alarma['fecha_ultima_revision'])) ?></span>
+                    </div>
+                    <div class="col-md-6 campo">
+                        <strong>Próxima revisión</strong>
+                        <span><?= h(fechaCorta($alarma['fecha_proxima_revision'])) ?></span>
+                    </div>
+                    <div class="col-12 campo">
+                        <strong>Observaciones</strong>
+                        <span><?= nl2br(h(valor($alarma['observaciones']))) ?></span>
+                    </div>
+                </div>
+                <?php if (!empty($alarma['evidencia_foto']) && strpos($alarma['evidencia_foto'], 'archivos/') === 0): ?>
+                    <div class="campo">
+                        <strong>Foto</strong>
+                        <a href="../../../../<?= h($alarma['evidencia_foto']) ?>" target="_blank" rel="noopener">
+                            <img src="../../../../<?= h($alarma['evidencia_foto']) ?>" alt="Foto de la alarma" style="max-width:100%;max-height:340px;border:1.5px solid #111;border-radius:8px;">
+                        </a>
+                    </div>
                 <?php endif; ?>
             </div>
+            </div>
+        </div>
 
-        <?php endif; ?>
+        <!-- BOTONES -->
+        <div class="tarjeta">
+            <div class="acciones">
+                <a href="<?= h($ACTUALIZAR) ?>?id=<?= (int) $idAlarma ?>" class="btn btn-actualizar">
+                    Editar alarma
+                </a>
+
+                <a href="<?= h($LISTADO) ?>" class="btn btn-regresar">
+                    Regresar
+                </a>
+            </div>
+        </div>
 
     </div>
 
 </body>
-
 </html>

@@ -2,7 +2,7 @@
 /* ==========================================================
    UBICACIÓN: activos/areas.php/seguimientoSotano.php/DectectoresdeHumo.php
    LISTADO DE DETECTORES DE HUMO - SÓTANO
-   Mismo diseño que luces de emergencia (tema oscuro, filas con folio)
+   Mismo diseño que extintores, botiquines y luces (fondo blanco, barra negra, rojo Audi)
    ========================================================== */
 
 require_once __DIR__ . '/../../../clases/conexion.php';
@@ -164,6 +164,7 @@ function claseEstado(string $e): string
     ][$e] ?? 'estado-sinfecha';
 }
 ?>
+
 <!DOCTYPE html>
 <html lang="es">
 
@@ -177,168 +178,181 @@ function claseEstado(string $e): string
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
     <style>
+        /* ==========================================================
+           FONDO BLANCO · BARRA NEGRA · LETRAS NEGRAS · ROJO AUDI
+           (mismo diseño que extintores, botiquines y luces)
+           ========================================================== */
         :root {
-            --bg: #070b14;
-            --panel: #0d1220;
-            --borde: #1c2436;
-            --texto: #e5e7eb;
-            --suave: #9ca3af;
-            --verde: #34d399;
-            --ambar: #fbbf24;
-            --rojo: #fb7185;
-            --acento: #e11d48;
+            --bg: #ffffff;
+            --panel: #ffffff;
+            --borde: #e3e6ec;
+            --texto: #111111;
+            --suave: #6c757d;
+            --acento: #bb0a21;
+            --acento-claro: #d40f28;
+            --negro: #111111;
+            --rojo: #bb0a21;
+            --ambar: #bb0a21;
         }
 
-        body { background: var(--bg); color: var(--texto); }
+        body {
+            padding-top: 100px;
+            background: var(--bg);
+            color: var(--texto);
+            font-family: "Segoe UI", system-ui, sans-serif;
+        }
+
+        a { text-decoration: none; }
 
         /* ---------- BARRA SUPERIOR ---------- */
-        .barra-superior {
-            padding: 16px 28px;
-            border-bottom: 1px solid var(--borde);
-            font-size: 1.35rem;
-            font-weight: 700;
+        .navbar {
+            background: #0b0b0d !important;
+            border-bottom: 3px solid var(--acento);
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25) !important;
+            min-height: 76px;
         }
-
-        .contenido { padding: 18px 28px 40px; }
-
-        .enlace-volver {
-            color: var(--suave);
-            text-decoration: none;
-            font-size: 1rem;
+        .navbar .border-start { border-color: rgba(255, 255, 255, 0.3) !important; }
+        .navbar .titulo-audi {
+            color: #ffffff; font-weight: 800; font-size: 1.2rem;
+            letter-spacing: 1.5px; text-transform: uppercase;
         }
-        .enlace-volver:hover { color: var(--texto); }
+        .navbar .subtitulo-audi { color: #d5d7dd; font-size: 0.8rem; }
 
-        /* ---------- ENCABEZADO + CONTROLES ---------- */
-        .titulo-pagina { font-size: 1.7rem; font-weight: 700; margin: 0; white-space: nowrap; }
-        .titulo-pagina i { color: var(--ambar); margin-right: 10px; }
+        .btn-menu {
+            width: 48px; height: 48px; border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background-color: rgba(255, 255, 255, 0.08);
+            color: #ffffff; font-size: 1.25rem;
+            display: flex; align-items: center; justify-content: center;
+            transition: background-color .15s ease, transform .15s ease;
+        }
+        .btn-menu:hover { background-color: var(--acento); border-color: var(--acento); transform: scale(1.05); }
+        .btn-menu:focus { outline: none; box-shadow: 0 0 0 .2rem rgba(187, 10, 33, .4); }
+
+        /* ---------- MENÚ LATERAL ---------- */
+        .menu-lateral {
+            width: 310px !important; background: #0b0b0d !important; color: #ffffff;
+            border-right: 4px solid var(--acento);
+        }
+        .menu-lateral .offcanvas-header {
+            border-bottom: 1px solid rgba(255, 255, 255, .15);
+            padding: 22px 20px; align-items: flex-start;
+        }
+        .menu-lateral .btn-close { filter: invert(1); opacity: .8; }
+        .menu-marca { margin: 0; font-size: 2rem; font-weight: 900; letter-spacing: 3px; line-height: 1; color: var(--acento); }
+        .menu-submarca { margin: 8px 0 0; font-size: .85rem; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: #ffffff; }
+        .menu-detalle { font-size: .75rem; color: #b5b8c0; }
+        .menu-titulo { margin: 6px 8px 10px; font-size: .72rem; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: #8d909a; }
+        .menu-link {
+            display: flex; align-items: center; gap: 14px; padding: 13px 16px; margin-bottom: 6px;
+            border-radius: 12px; color: #ffffff; font-weight: 600;
+            transition: background-color .15s ease, transform .15s ease;
+        }
+        .menu-link i { width: 22px; text-align: center; color: var(--acento); }
+        .menu-link:hover { background-color: rgba(187, 10, 33, .3); color: #ffffff; transform: translateX(4px); }
+        .menu-link.activo { background-color: var(--acento); color: #ffffff; }
+        .menu-link.activo i { color: #ffffff; }
+
+        /* ---------- CABECERA Y FILTROS ---------- */
+        .contenido { padding: 8px 24px 40px; }
+
+        .titulo-pagina {
+            font-size: 1.4rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase;
+            margin: 0; color: var(--negro); border-left: 5px solid var(--acento); padding-left: 14px;
+            white-space: nowrap;
+        }
+        .titulo-pagina i { color: var(--acento); margin-right: 10px; }
 
         .form-control, .form-select {
-            background-color: var(--panel);
-            border: 1px solid var(--borde);
-            color: var(--texto);
-            height: 46px;
-            border-radius: 10px;
-            font-size: .95rem;
+            background-color: #ffffff; border: 1px solid #ced4da; color: var(--texto);
+            height: 46px; border-radius: 12px; font-size: .95rem;
         }
-        .form-control::placeholder { color: var(--suave); }
+        .form-control::placeholder { color: #8a8f98; }
         .form-control:focus, .form-select:focus {
-            background-color: var(--panel);
-            color: var(--texto);
-            border-color: var(--acento);
-            box-shadow: 0 0 0 .2rem rgba(225, 29, 72, .2);
+            background-color: #ffffff; color: var(--texto); border-color: var(--acento);
+            box-shadow: 0 0 0 .2rem rgba(187, 10, 33, .15);
         }
-        .form-select {
-            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%239ca3af' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M2 5l6 6 6-6'/%3e%3c/svg%3e");
-        }
-        .form-select option { background: var(--panel); color: var(--texto); }
+        .form-select option { background: #ffffff; color: var(--texto); }
 
         .btn-agregar {
-            background: var(--acento);
-            color: #fff;
-            font-weight: 700;
-            height: 46px;
-            padding: 0 22px;
-            border-radius: 10px;
-            font-size: .95rem;
-            display: inline-flex;
-            align-items: center;
-            text-decoration: none;
-            border: 0;
+            background: var(--acento); color: #fff; font-weight: 700; height: 46px;
+            padding: 0 22px; border-radius: 10px; font-size: .95rem;
+            display: inline-flex; align-items: center; border: 0;
         }
-        .btn-agregar:hover { background: #be123c; color: #fff; }
+        .btn-agregar:hover { background: var(--acento-claro); color: #fff; }
 
-        /* ---------- TARJETAS ---------- */
+        /* ---------- TARJETAS (línea negra gruesa arriba) ---------- */
         .tarjeta-metrica {
-            background: var(--panel);
-            border: 1px solid var(--borde);
-            border-top: 2px solid var(--borde);
-            border-radius: 18px;
-            padding: 18px 24px;
-            height: 100%;
+            background: #ffffff; border: 1.5px solid var(--negro); border-top: 5px solid var(--negro);
+            border-radius: 14px; padding: 10px 18px; height: 100%;
+            box-shadow: 0 3px 12px rgba(0, 0, 0, .08);
         }
-        .tarjeta-metrica small { color: var(--suave); font-size: .95rem; }
-        .tarjeta-metrica h3 { font-size: 2.2rem; font-weight: 700; margin: 4px 0 0; }
-        .tm-verde  { border-top-color: var(--verde); }
-        .tm-ambar  { border-top-color: var(--ambar); }
-        .tm-rojo   { border-top-color: var(--rojo); }
-        .tm-verde h3.coloreado { color: var(--verde); }
-        .tm-ambar h3 { color: var(--ambar); }
-        .tm-rojo h3  { color: var(--rojo); }
+        .tarjeta-metrica small { color: var(--negro); font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+        .tarjeta-metrica h3 { font-size: 1.5rem; font-weight: 800; line-height: 1.2; margin: 0; color: var(--negro); }
+        .tm-verde, .tm-ambar, .tm-rojo { border-top-color: var(--negro); }
+        .tm-verde h3, .tm-verde h3.coloreado, .tm-ambar h3, .tm-rojo h3 { color: var(--negro); }
 
         /* ---------- LISTA ---------- */
         .panel-lista {
-            background: var(--panel);
-            border: 1px solid var(--borde);
-            border-radius: 20px;
-            padding: 4px 32px;
+            background: #ffffff; border: 1.5px solid var(--negro); border-radius: 16px;
+            padding: 6px 28px; box-shadow: 0 3px 12px rgba(0, 0, 0, .08);
         }
-
         .fila-activo {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 12px;
-            padding: 20px 0;
-            border-bottom: 1px solid var(--borde);
-            cursor: pointer;
-        }
+            display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+            gap: 12px; padding: 20px 0; border-bottom: 1px solid var(--borde); }
         .fila-activo:last-child { border-bottom: 0; }
-        .fila-activo:hover .fila-titulo { color: #fff; text-decoration: underline; }
-
+        
         .icono-activo {
-            width: 50px; height: 50px;
-            border-radius: 13px;
-            background: #111827;
+            width: 50px; height: 50px; border-radius: 12px; background: #f1f3f6;
             display: flex; align-items: center; justify-content: center;
-            color: var(--ambar);
-            font-size: 1.2rem;
-            flex-shrink: 0;
+            color: var(--negro); font-size: 1.2rem; flex-shrink: 0;
         }
-
-        .fila-titulo { font-size: 1.25rem; font-weight: 700; }
+        .fila-titulo { font-size: 1.15rem; font-weight: 700; color: var(--negro); }
         .fila-sub { color: var(--suave); font-size: .95rem; }
         .fila-derecha { text-align: right; }
-        .fila-fecha { color: var(--suave); font-size: .95rem; margin-bottom: 6px; }
+        .fila-fecha { color: var(--negro); font-size: .95rem; margin-bottom: 6px; }
 
         .estado-pill {
-            display: inline-block;
-            padding: 9px 14px;
-            border-radius: 10px;
-            font-weight: 700;
-            font-size: .95rem;
+            display: inline-block; padding: 6px 14px; border-radius: 10px; font-weight: 700; font-size: .95rem;
         }
-        .estado-corriente { background: rgba(52, 211, 153, .15); color: var(--verde); }
-        .estado-porvencer { background: rgba(251, 191, 36, .15); color: var(--ambar); }
-        .estado-vencido   { background: rgba(251, 113, 133, .15); color: var(--rojo); }
-        .estado-sinfecha  { background: rgba(156, 163, 175, .15); color: var(--suave); }
+        .estado-corriente { background: #dff3e8; color: #0f5132; border: 1px solid #a9dcc0; }
+        .estado-porvencer { background: #fff3cd; color: #664d03; border: 1px solid #f1d98a; }
+        .estado-vencido   { background: #fbe0e3; color: #8f0719; border: 1px solid #efa8b0; }
+        .estado-sinfecha  { background: #e9ecef; color: #343a40; border: 1px solid #ced4da; }
 
-        .btn-eliminar {
-            background: rgba(251, 113, 133, .08);
-            border: 1px solid rgba(251, 113, 133, .5);
-            color: var(--rojo);
-            font-weight: 700;
-            font-size: .95rem;
-            padding: 8px 14px;
-            border-radius: 10px;
+        /* ---------- BOTONES VER / QR / ELIMINAR ---------- */
+        .btn-accion {
+            display: inline-block; background: #ffffff; color: var(--negro);
+            border: 1px solid var(--negro); border-radius: 10px; padding: 5px 14px;
+            font-weight: 700; cursor: pointer; line-height: 1.5; font-size: .95rem;
         }
-        .btn-eliminar:hover { background: rgba(251, 113, 133, .2); color: var(--rojo); }
+        .btn-accion:hover { background: var(--negro); color: #ffffff; }
+        .btn-accion.btn-qr { border-color: #9aa0aa; }
+        .btn-accion.btn-qr:hover { background: #9aa0aa; border-color: #9aa0aa; color: #ffffff; }
+        .btn-accion.btn-eliminar { color: var(--acento); border-color: var(--acento); }
+        .btn-accion.btn-eliminar:hover { background: var(--acento); border-color: var(--acento); color: #ffffff; }
+        .btn-accion:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
 
         .sin-resultados { text-align: center; color: var(--suave); padding: 36px 0; font-size: 1rem; }
 
-        /* ---------- MODAL ---------- */
-        .modal-content { background: var(--panel); color: var(--texto); border: 1px solid var(--borde); border-radius: 20px; }
-        .modal-header, .modal-footer { border-color: var(--borde); }
-        .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
-        .nav-tabs { border-bottom-color: var(--borde); }
-        .nav-tabs .nav-link { color: var(--suave); background: transparent; border: 0; border-bottom: 2px solid transparent; }
-        .nav-tabs .nav-link:hover { color: var(--texto); }
-        .nav-tabs .nav-link.active { color: #fff; background: transparent; border-bottom-color: var(--acento); }
+        /* ---------- MODALES ---------- */
+        .modal-content { background: #ffffff; color: var(--texto); border: none; border-radius: 16px; overflow: hidden; }
+        .modal-header { background: #0b0b0d; color: #ffffff; border: 0; border-bottom: 3px solid var(--acento); padding: 18px 24px; }
+        .modal-footer { background: #f4f5f7; border: 0; border-top: 1px solid var(--borde); }
+        .modal-header .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
+
+        .nav-tabs { border-bottom: 0; gap: 8px; }
+        .nav-tabs .nav-link {
+            background: #ffffff; color: var(--texto); border: 1px solid #ced4da;
+            border-radius: 10px; padding: 8px 16px; font-weight: 600;
+        }
+        .nav-tabs .nav-link:hover { border-color: var(--acento); color: var(--texto); }
+        .nav-tabs .nav-link.active { color: #ffffff; background: var(--acento); border-color: var(--acento); }
 
         .dato-etiqueta { color: var(--suave); font-size: .8rem; margin-bottom: 0; }
-        .dato-valor { font-weight: 500; margin-bottom: .75rem; }
+        .dato-valor { font-weight: 600; margin-bottom: .75rem; color: var(--negro); }
 
-        .caja-qr { background: #fff; display: inline-block; padding: 16px; border-radius: 12px; }
+        .caja-qr { background: #fff; display: inline-block; padding: 16px; border-radius: 14px; border: 1px solid var(--borde); }
         #contenedorQR img { max-width: 250px; height: auto; }
         .folio-qr { font-weight: bold; font-size: 18px; margin-bottom: 15px; }
 
@@ -346,61 +360,109 @@ function claseEstado(string $e): string
         .item-historial:last-child { border-bottom: 0; }
 
         .btn-actualizar { background: var(--acento); color: #fff; font-weight: 700; border: 0; }
-        .btn-actualizar:hover { background: #be123c; color: #fff; }
+        .btn-actualizar:hover { background: var(--acento-claro); color: #fff; }
 
         .btn-cerrar-modal {
-            background: transparent;
-            border: 1px solid var(--borde);
-            color: var(--texto);
-            width: 52px; height: 52px;
-            border-radius: 12px;
+            background: transparent; border: 1px solid rgba(255, 255, 255, .4); color: #ffffff;
+            width: 44px; height: 44px; border-radius: 10px;
         }
-        .btn-cerrar-modal:hover { background: rgba(255, 255, 255, .06); }
+        .btn-cerrar-modal:hover { background: var(--acento); border-color: var(--acento); }
 
         .btn-cancelar {
-            background: var(--panel);
-            border: 1px solid var(--borde);
-            color: var(--texto);
-            font-weight: 600;
-            padding: 14px 22px;
-            border-radius: 12px;
+            background: #ffffff; border: 2px solid var(--negro); color: var(--negro);
+            font-weight: 700; padding: 10px 22px; border-radius: 10px;
         }
-        .btn-cancelar:hover { background: #111827; color: #fff; }
+        .btn-cancelar:hover { background: var(--negro); color: #fff; }
 
         .btn-confirmar-eliminar {
-            background: var(--acento);
-            border: 0;
-            color: #fff;
-            font-weight: 700;
-            padding: 14px 24px;
-            border-radius: 12px;
+            background: var(--acento); border: 0; color: #fff; font-weight: 700;
+            padding: 10px 24px; border-radius: 10px;
         }
-        .btn-confirmar-eliminar:hover { background: #be123c; color: #fff; }
+        .btn-confirmar-eliminar:hover { background: var(--acento-claro); color: #fff; }
 
-        .alert-ok { background: rgba(52, 211, 153, .12); border: 1px solid rgba(52, 211, 153, .4); color: var(--verde); border-radius: 12px; }
+        .alert-ok { background: #dff3e8; border: 1px solid #a9dcc0; color: #0f5132; border-radius: 12px; font-weight: 600; }
 
         @media (max-width: 768px) {
-            .barra-superior, .contenido { padding-left: 16px; padding-right: 16px; }
-            .panel-lista { padding: 4px 18px; }
-            .titulo-pagina { font-size: 1.4rem; }
+            body { padding-top: 92px; }
+            .contenido { padding-left: 12px; padding-right: 12px; }
+            .panel-lista { padding: 4px 16px; }
+            .titulo-pagina { font-size: 1.15rem; white-space: normal; }
             .fila-derecha { text-align: left; width: 100%; }
-            .fila-titulo { font-size: 1.3rem; }
         }
     </style>
 </head>
 
 <body>
 
-    <div class="barra-superior">Activos</div>
+    <!-- NAVBAR -->
+    <nav class="navbar navbar-dark fixed-top">
+        <div class="container-fluid">
+            <div class="d-flex align-items-center gap-3">
+
+                <button class="btn-menu" type="button" data-bs-toggle="offcanvas"
+                    data-bs-target="#menuLateral" aria-controls="menuLateral" aria-label="Abrir menú">
+                    <i class="fas fa-bars"></i>
+                </button>
+
+                <div class="border-start ps-3">
+                    <h6 class="mb-0 titulo-audi">Sótano</h6>
+                    <small class="subtitulo-audi">Detectores de humo</small>
+                </div>
+
+            </div>
+        </div>
+    </nav>
+
+    <!-- MENÚ LATERAL -->
+    <div class="offcanvas offcanvas-start menu-lateral" tabindex="-1" id="menuLateral" aria-labelledby="menuLateralTitulo">
+
+        <div class="offcanvas-header">
+            <div>
+                <h5 class="menu-marca" id="menuLateralTitulo">SIPV</h5>
+                <p class="menu-submarca">Audi Center Insurgentes</p>
+                <span class="menu-detalle">Sistema Inteligente de Prevención y Verificación</span>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Cerrar"></button>
+        </div>
+
+        <div class="offcanvas-body">
+
+            <div class="menu-titulo">Navegación</div>
+
+            <a href="../../areas.php/sotano.php" class="menu-link">
+                <i class="fas fa-arrow-left"></i>
+                Volver al Sótano
+            </a>
+
+            <a href="#" class="menu-link activo">
+                <i class="fas fa-smog"></i>
+                Detectores de humo
+            </a>
+
+            <div class="menu-titulo mt-4">Módulos</div>
+
+            <a href="../../../alertas/alertas.php" class="menu-link">
+                <i class="fas fa-bell"></i>
+                Centro de alertas
+            </a>
+
+            <a href="../../../calendario/index.html" class="menu-link">
+                <i class="fas fa-calendar-alt"></i>
+                Calendario
+            </a>
+
+            <a href="../../../documentos/documentos.php" class="menu-link">
+                <i class="fas fa-file-alt"></i>
+                Documentos
+            </a>
+
+        </div>
+    </div>
 
     <div class="contenido">
 
-        <a href="../../areas.php/sotano.php" class="enlace-volver">
-            <i class="fas fa-arrow-left me-2"></i>Sótano
-        </a>
-
         <!-- TÍTULO + CONTROLES -->
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mt-3 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mt-2 mb-4">
 
             <h1 class="titulo-pagina"><i class="fas fa-smog"></i>Detectores de humo</h1>
 
@@ -426,7 +488,6 @@ function claseEstado(string $e): string
                 <a href="sencores/Sen.humo.php" class="btn-agregar">+ Agregar</a>
             </div>
         </div>
-
         <!-- AVISOS -->
         <?php if (isset($mensajesOk[$ok])): ?>
             <div class="alert alert-ok alert-dismissible fade show" role="alert">
@@ -485,8 +546,7 @@ function claseEstado(string $e): string
                 <div class="fila-activo"
                     data-estado="<?= h($d['estado_seguimiento']) ?>"
                     data-area="<?= h($d['nombre_area']) ?>"
-                    data-texto="<?= h($textoBusqueda) ?>"
-                    onclick="abrirDetector(<?= $id ?>, 'info')">
+                    data-texto="<?= h($textoBusqueda) ?>">
 
                     <div class="d-flex align-items-center gap-3">
                         <div class="icono-activo"><i class="fas fa-smog"></i></div>
@@ -500,15 +560,30 @@ function claseEstado(string $e): string
 
                     <div class="fila-derecha">
                         <div class="fila-fecha">Próx. revisión: <?= h(fechaCorta($d['fecha_proxima_revision'])) ?></div>
-                        <div class="d-flex gap-2 justify-content-md-end">
+                        <div class="d-flex flex-wrap gap-2 justify-content-md-end align-items-center">
+
                             <span class="estado-pill <?= claseEstado($d['estado_seguimiento']) ?>">
                                 <?= h($d['estado_seguimiento']) ?>
                             </span>
 
-                            <button type="button" class="btn-eliminar"
-                                onclick="event.stopPropagation(); pedirEliminar(<?= $id ?>)">
+                            <!-- BOTÓN VER -->
+                            <a href="sencores/ver_detectores.php?id=<?= $id ?>"
+                                class="btn-accion btn-ver" title="Ver detector">
+                                <i class="fas fa-eye me-1"></i> Ver
+                            </a>
+
+                            <!-- BOTÓN QR -->
+                            <button type="button" class="btn-accion btn-qr" title="Ver código QR"
+                                onclick="abrirQR(<?= $id ?>)">
+                                <i class="fas fa-qrcode me-1"></i> QR
+                            </button>
+
+                            <!-- BOTÓN ELIMINAR -->
+                            <button type="button" class="btn-accion btn-eliminar" title="Eliminar detector"
+                                onclick="pedirEliminar(<?= $id ?>)">
                                 <i class="fas fa-trash me-1"></i> Eliminar
                             </button>
+
                         </div>
                     </div>
                 </div>
@@ -522,69 +597,30 @@ function claseEstado(string $e): string
     </div>
 
     <!-- =====================================================
-         MODAL DEL DETECTOR (Info / QR / Historial)
+         MODAL DEL CÓDIGO QR
          ===================================================== -->
     <div class="modal fade" id="modalDetector" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
 
                 <div class="modal-header">
                     <h5 class="modal-title">
-                        <i class="fas fa-smog me-2" style="color: var(--ambar);"></i>
+                        <i class="fas fa-qrcode me-2"></i>
                         <span id="tituloModal">Detector</span>
                         <span id="badgeModal" class="estado-pill ms-2" style="padding: 4px 12px; font-size: .85rem;"></span>
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
 
-                <div class="modal-body">
-
-                    <ul class="nav nav-tabs mb-3" role="tablist">
-                        <li class="nav-item" role="presentation">
-                            <button class="nav-link active" id="tab-info" data-bs-toggle="tab"
-                                data-bs-target="#pane-info" type="button" role="tab">
-                                <i class="fas fa-info-circle me-1"></i> Info
-                            </button>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <button class="nav-link" id="tab-qr" data-bs-toggle="tab"
-                                data-bs-target="#pane-qr" type="button" role="tab">
-                                <i class="fas fa-qrcode me-1"></i> QR
-                            </button>
-                        </li>
-                        <li class="nav-item" role="presentation">
-                            <button class="nav-link" id="tab-historial" data-bs-toggle="tab"
-                                data-bs-target="#pane-historial" type="button" role="tab">
-                                <i class="fas fa-history me-1"></i> Historial
-                            </button>
-                        </li>
-                    </ul>
-
-                    <div class="tab-content">
-
-                        <div class="tab-pane fade show active" id="pane-info" role="tabpanel">
-                            <div class="row" id="contenidoInfo"></div>
-                        </div>
-
-                        <div class="tab-pane fade text-center" id="pane-qr" role="tabpanel">
-                            <div id="folioQR" class="folio-qr"></div>
-                            <div class="caja-qr"><div id="contenedorQR"></div></div>
-                            <p class="mt-3 mb-0" style="color: var(--suave);">
-                                Escanea este código para consultar la ficha y el historial del detector.
-                            </p>
-                        </div>
-
-                        <div class="tab-pane fade" id="pane-historial" role="tabpanel">
-                            <div id="contenidoHistorial"></div>
-                        </div>
-
-                    </div>
+                <div class="modal-body text-center">
+                    <div id="folioQR" class="folio-qr"></div>
+                    <div class="caja-qr"><div id="contenedorQR"></div></div>
+                    <p class="mt-3 mb-0" style="color: var(--suave);">
+                        Escanea este código para consultar la ficha y el historial del detector.
+                    </p>
                 </div>
 
                 <div class="modal-footer">
-                    <a id="btnActualizar" href="#" class="btn btn-actualizar">
-                        <i class="fas fa-sync-alt me-1"></i> Actualizar
-                    </a>
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
                 </div>
 
@@ -602,9 +638,9 @@ function claseEstado(string $e): string
                 <form method="POST" action="sencores/eliminar_detector.php">
                     <input type="hidden" name="id_detector" id="idEliminar" value="">
 
-                    <div class="modal-header border-0 pb-0 align-items-start">
-                        <h4 class="modal-title d-flex align-items-center gap-3 mt-2">
-                            <i class="fas fa-exclamation-triangle" style="color: var(--rojo);"></i>
+                    <div class="modal-header align-items-center">
+                        <h4 class="modal-title d-flex align-items-center gap-3">
+                            <i class="fas fa-exclamation-triangle" ></i>
                             Eliminar detector de humo
                         </h4>
                         <button type="button" class="btn-cerrar-modal" data-bs-dismiss="modal" aria-label="Cerrar">
@@ -613,13 +649,13 @@ function claseEstado(string $e): string
                     </div>
 
                     <div class="modal-body">
-                        <p class="fs-5 mb-2">¿Seguro que quieres eliminar <strong id="folioEliminar"></strong>?</p>
+                        <p class="fs-5 mb-2" style="color: var(--negro);">¿Seguro que quieres eliminar <strong id="folioEliminar"></strong>?</p>
                         <p class="mb-0" style="color: var(--suave);">
                             Se eliminará también su historial de revisiones. Esta acción no se puede deshacer.
                         </p>
                     </div>
 
-                    <div class="modal-footer border-0 pt-0">
+                    <div class="modal-footer">
                         <button type="button" class="btn-cancelar" data-bs-dismiss="modal">Cancelar</button>
                         <button type="submit" class="btn-confirmar-eliminar">
                             <i class="fas fa-trash me-2"></i>Sí, eliminar
@@ -705,10 +741,10 @@ function claseEstado(string $e): string
                    '<p class="dato-valor">' + esc(valor) + '</p></div>';
         }
 
-        /* ---------- ABRIR MODAL ---------- */
+        /* ---------- ABRIR MODAL DEL QR ---------- */
         let modalDetector = null;
 
-        function abrirDetector(id, pestana) {
+        function abrirQR(id) {
             const d = DETECTORES[id];
             if (!d) return;
 
@@ -718,54 +754,15 @@ function claseEstado(string $e): string
             badge.className = 'estado-pill ms-2 ' + claseEstado(d.estado);
             badge.textContent = d.estado;
 
-            /* INFO */
-            document.getElementById('contenidoInfo').innerHTML =
-                dato('Área', d.area) +
-                dato('Tipo de detector', d.tipo) +
-                dato('Marca', d.marca) +
-                dato('Modelo', d.modelo) +
-                dato('Número de serie', d.serie) +
-                dato('Estado físico', d.estadoFis) +
-                dato('Fecha de instalación', d.instalacion) +
-                dato('Última revisión', d.ultima) +
-                dato('Próxima revisión', d.proxima) +
-                dato('Observaciones', d.observ, 'col-12');
-
-            /* QR */
             const contQR = document.getElementById('contenedorQR');
             contQR.innerHTML = '';
             document.getElementById('folioQR').textContent = 'Detector: ' + d.folio;
             new QRCode(contQR, { text: URL_FICHA + d.id, width: 250, height: 250 });
 
-            /* HISTORIAL */
-            let html = '';
-            if (d.historial.length === 0) {
-                html = '<p class="text-center py-3 mb-0" style="color: var(--suave);">Este detector aún no tiene revisiones registradas.</p>';
-            } else {
-                d.historial.forEach(function (h) {
-                    html += '<div class="item-historial">' +
-                        '<div class="d-flex justify-content-between align-items-center">' +
-                        '<strong>' + esc(h.fecha) + '</strong>' +
-                        '<span class="estado-pill ' + claseResultado(h.resultado) + '" style="padding:4px 12px;font-size:.85rem;">' +
-                        esc(textoResultado(h.resultado)) + '</span></div>' +
-                        '<small style="color: var(--suave);" class="d-block">' + esc(textoTipo(h.tipo)) +
-                        ' · Próxima: ' + esc(h.proxima) + '</small>' +
-                        (h.observ ? '<small class="d-block">' + esc(h.observ) + '</small>' : '') +
-                        '</div>';
-                });
-            }
-            document.getElementById('contenidoHistorial').innerHTML = html;
-
-            /* BOTÓN ACTUALIZAR */
-            document.getElementById('btnActualizar').href =
-                'sencores/actualizar_detector.php?id=' + encodeURIComponent(d.id);
-
-            /* ABRIR */
             if (!modalDetector) {
                 modalDetector = new bootstrap.Modal(document.getElementById('modalDetector'));
             }
             modalDetector.show();
-            new bootstrap.Tab(document.getElementById('tab-' + (pestana || 'info'))).show();
         }
 
         /* ---------- CONFIRMAR ELIMINACIÓN ---------- */

@@ -9,6 +9,87 @@ require_once __DIR__ . '/../../../clases/conexion.php';
 $conexionClase = new Conexion();
 $conexion = $conexionClase->conectar();
 
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+
+if (empty($_SESSION['csrf_extintores_pb'])) {
+    $_SESSION['csrf_extintores_pb'] = bin2hex(random_bytes(16));
+}
+
+$csrf = $_SESSION['csrf_extintores_pb'];
+
+
+/* ==========================================================
+   ELIMINAR EXTINTOR (solo de Planta Baja)
+   ========================================================== */
+
+$rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
+
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST' &&
+    ($_POST['accion'] ?? '') === 'eliminar_extintor'
+) {
+
+    $idExt = (int) ($_POST['id_extintor'] ?? 0);
+    $resultadoMsg = 'error';
+
+    if (hash_equals($csrf, $_POST['csrf'] ?? '') && $idExt > 0) {
+
+        /* Verificar que el extintor exista y sea de Planta Baja */
+        $verifica = pg_query_params(
+            $conexion,
+            "SELECT 1
+             FROM tb_extintores e
+             JOIN tb_areas a ON a.id_area = e.id_area
+             WHERE e.id_extintor = $1
+               AND a.nivel = 'Planta Baja'",
+            [$idExt]
+        );
+
+        if ($verifica && pg_num_rows($verifica) > 0) {
+
+            pg_query($conexion, 'BEGIN');
+
+            /* Historial de revisiones (si la tabla o el dato no existen, se ignora) */
+            pg_query($conexion, 'SAVEPOINT historial');
+
+            $okHist = @pg_query_params(
+                $conexion,
+                "DELETE FROM public.tb_revisiones
+                 WHERE tipo_activo = 'extintor'
+                   AND id_activo = $1",
+                [$idExt]
+            );
+
+            if (!$okHist) {
+                pg_query($conexion, 'ROLLBACK TO SAVEPOINT historial');
+            }
+
+            $okExt = @pg_query_params(
+                $conexion,
+                "DELETE FROM tb_extintores WHERE id_extintor = $1",
+                [$idExt]
+            );
+
+            if ($okExt) {
+                pg_query($conexion, 'COMMIT');
+                $resultadoMsg = 'eliminado';
+            } else {
+                pg_query($conexion, 'ROLLBACK');
+            }
+        }
+    }
+
+    header('Location: ' . $rutaActual . '?msg=' . $resultadoMsg);
+    exit;
+}
+
+$mensajeActual = [
+    'eliminado' => ['success', 'Extintor eliminado correctamente.'],
+    'error'     => ['danger',  'No se pudo eliminar el extintor.'],
+][$_GET['msg'] ?? ''] ?? null;
+
 
 /* ==========================================================
    CONSULTA DE EXTINTORES DEL SÓTANO — CONTEOS
@@ -169,7 +250,7 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
 
     <!-- BOOTSTRAP 5 CSS -->
     <link
-        href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css"
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
         rel="stylesheet"
     >
 
@@ -185,11 +266,28 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
     </script>
 
 
-    <!-- ESTILOS -->
+    <!-- ESTILOS (diseño unificado SIPV) -->
     <style>
+
+        /* ==========================================================
+           FONDO BLANCO · BARRA NEGRA · LETRAS NEGRAS
+           Rojo Audi #bb0a21 como color de acento
+           (mismo diseño que extintores)
+           ========================================================== */
+
+        :root {
+            --audi-rojo: #bb0a21;
+            --audi-rojo-claro: #d40f28;
+            --negro: #111111;
+            --linea: #e3e6ec;
+            --tenue: #6c757d;
+        }
 
         body {
             padding-top: 100px;
+            background-color: #ffffff;
+            color: var(--negro);
+            font-family: 'Segoe UI', Arial, sans-serif;
         }
 
         .contenedor-metricas {
@@ -200,7 +298,7 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
         @media (max-width: 768px) {
 
             body {
-                padding-top: 90px;
+                padding-top: 92px;
             }
 
             .contenedor-metricas {
@@ -210,6 +308,540 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
 
         }
 
+        .text-muted {
+            color: var(--tenue) !important;
+        }
+
+
+        /* ==========================================================
+           BARRA SUPERIOR (NEGRA, LETRAS BLANCAS)
+           ========================================================== */
+
+        .navbar {
+            background: #0b0b0d !important;
+            border-bottom: 3px solid var(--audi-rojo);
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25) !important;
+            min-height: 76px;
+        }
+
+        .navbar .border-start {
+            border-color: rgba(255, 255, 255, 0.3) !important;
+        }
+
+        .navbar .titulo-audi {
+            color: #ffffff;
+            font-weight: 800;
+            font-size: 1.2rem;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+        }
+
+        .navbar .subtitulo-audi {
+            color: #d5d7dd;
+            font-size: 0.8rem;
+        }
+
+        /* BOTÓN HAMBURGUESA */
+
+        .btn-menu {
+            width: 48px;
+            height: 48px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background-color: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .btn-menu:hover {
+            background-color: var(--audi-rojo);
+            border-color: var(--audi-rojo);
+            transform: scale(1.05);
+        }
+
+        .btn-menu:focus {
+            outline: none;
+            box-shadow: 0 0 0 0.2rem rgba(187, 10, 33, 0.4);
+        }
+
+
+        /* ==========================================================
+           MENÚ LATERAL (NEGRO, LETRAS BLANCAS)
+           ========================================================== */
+
+        .menu-lateral {
+            width: 310px !important;
+            background: #0b0b0d !important;
+            color: #ffffff;
+            border-right: 4px solid var(--audi-rojo);
+        }
+
+        .menu-lateral .offcanvas-header {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+            padding: 22px 20px;
+            align-items: flex-start;
+        }
+
+        .menu-lateral .btn-close {
+            filter: invert(1);
+            opacity: 0.8;
+        }
+
+        .menu-marca {
+            margin: 0;
+            font-size: 2rem;
+            font-weight: 900;
+            letter-spacing: 3px;
+            line-height: 1;
+            color: var(--audi-rojo);
+        }
+
+        .menu-submarca {
+            margin: 8px 0 0;
+            font-size: 0.85rem;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            color: #ffffff;
+        }
+
+        .menu-detalle {
+            font-size: 0.75rem;
+            color: #b5b8c0;
+        }
+
+        .menu-titulo {
+            margin: 6px 8px 10px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            text-transform: uppercase;
+            color: #8d909a;
+        }
+
+        .menu-link {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            padding: 13px 16px;
+            margin-bottom: 6px;
+            border-radius: 12px;
+            color: #ffffff;
+            text-decoration: none;
+            font-weight: 600;
+            transition: background-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .menu-link i {
+            width: 22px;
+            text-align: center;
+            color: var(--audi-rojo);
+        }
+
+        .menu-link:hover {
+            background-color: rgba(187, 10, 33, 0.3);
+            color: #ffffff;
+            transform: translateX(4px);
+        }
+
+        .menu-link.activo {
+            background-color: var(--audi-rojo);
+            color: #ffffff;
+        }
+
+        .menu-link.activo i {
+            color: #ffffff;
+        }
+
+
+        /* ==========================================================
+           TARJETAS
+           ========================================================== */
+
+        .card {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: 1.5px solid var(--negro);
+            border-radius: 16px;
+        }
+
+        .card.shadow-sm {
+            box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08) !important;
+        }
+
+        .card-header {
+            font-weight: 600;
+        }
+
+        /* TARJETAS DE MÉTRICAS (línea negra gruesa arriba) */
+
+        .card.border-start {
+            border: 1.5px solid var(--negro) !important;
+            border-top: 5px solid var(--negro) !important;
+            padding: 0.55rem 1rem !important;
+            border-radius: 14px;
+        }
+
+        .card.border-start small {
+            color: var(--negro) !important;
+            font-size: 0.78rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .card.border-start h3 {
+            color: var(--negro) !important;
+            font-size: 1.5rem;
+            font-weight: 800 !important;
+            line-height: 1.2;
+        }
+
+
+        /* ==========================================================
+           TÍTULO "ACTIVOS" Y BOTONES
+           ========================================================== */
+
+        .titulo-activos {
+            font-weight: 800;
+            font-size: 1.3rem;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            color: var(--negro);
+            border-left: 5px solid var(--audi-rojo);
+            padding-left: 14px;
+            margin-bottom: 0;
+        }
+
+        .botiquin-titulo {
+            font-weight: 800;
+            color: var(--negro);
+        }
+
+        .btn-primary {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: var(--audi-rojo);
+            --bs-btn-border-color: var(--audi-rojo);
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: var(--audi-rojo-claro);
+            --bs-btn-hover-border-color: var(--audi-rojo-claro);
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #8f0719;
+            --bs-btn-active-border-color: #8f0719;
+            --bs-btn-focus-shadow-rgb: 187, 10, 33;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+        .btn-success {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: #111111;
+            --bs-btn-border-color: #111111;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #333333;
+            --bs-btn-hover-border-color: #333333;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #000000;
+            --bs-btn-active-border-color: #000000;
+            --bs-btn-focus-shadow-rgb: 17, 17, 17;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+        .btn-secondary {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: #555a63;
+            --bs-btn-border-color: #555a63;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #111111;
+            --bs-btn-hover-border-color: #111111;
+            --bs-btn-active-bg: #000000;
+            --bs-btn-active-border-color: #000000;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+        .btn-danger {
+            --bs-btn-color: #ffffff;
+            --bs-btn-bg: var(--audi-rojo);
+            --bs-btn-border-color: var(--audi-rojo);
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: var(--audi-rojo-claro);
+            --bs-btn-hover-border-color: var(--audi-rojo-claro);
+            --bs-btn-active-bg: #8f0719;
+            --bs-btn-active-border-color: #8f0719;
+            --bs-btn-focus-shadow-rgb: 187, 10, 33;
+            border-radius: 10px;
+            font-weight: 700;
+        }
+
+
+        /* ==========================================================
+           ENCABEZADO DE TARJETAS
+           ========================================================== */
+
+        .card-header {
+            background-color: #ffffff !important;
+            border-bottom: 3px solid var(--audi-rojo);
+            border-radius: 14px 14px 0 0 !important;
+            padding: 16px 22px;
+            color: var(--negro);
+        }
+
+        .card-header h5 {
+            font-weight: 800;
+            color: var(--negro);
+        }
+
+        .card-header .text-primary,
+        .card-header i {
+            color: var(--audi-rojo) !important;
+        }
+
+        /* BUSCADOR Y FILTRO */
+
+        .form-control,
+        .form-select {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: 1px solid #ced4da;
+            border-radius: 12px;
+            padding: 10px 16px;
+        }
+
+        .form-control::placeholder {
+            color: #8a8f98;
+        }
+
+        .form-control:focus,
+        .form-select:focus {
+            background-color: #ffffff;
+            color: var(--negro);
+            border-color: var(--audi-rojo);
+            box-shadow: 0 0 0 0.2rem rgba(187, 10, 33, 0.15);
+        }
+
+
+        /* ==========================================================
+           TABLAS
+           ========================================================== */
+
+        .table {
+            --bs-table-bg: #ffffff;
+            --bs-table-border-color: var(--linea);
+            --bs-table-hover-bg: rgba(187, 10, 33, 0.07);
+            --bs-table-hover-color: var(--negro);
+            color: var(--negro);
+            margin-bottom: 0;
+        }
+
+        .table thead th {
+            background-color: #f1f3f6;
+            color: var(--negro);
+            border-color: var(--linea);
+            border-bottom: 2px solid var(--audi-rojo);
+            font-weight: 800;
+            text-transform: uppercase;
+            font-size: 0.78rem;
+            letter-spacing: 0.8px;
+            vertical-align: middle;
+            padding: 14px 18px;
+        }
+
+        .table tbody td {
+            padding: 15px 18px;
+            border-color: var(--linea);
+            color: var(--negro);
+        }
+
+        .table tbody td:first-child {
+            font-weight: 700;
+        }
+
+        .fila-caducada > td {
+            background-color: #fdf0f1 !important;
+        }
+
+        .fila-por-caducar > td {
+            background-color: #fffaf0 !important;
+        }
+
+
+        /* ==========================================================
+           BOTONES DE ACCIONES
+           ========================================================== */
+
+        .table .btn-sm {
+            border-radius: 10px;
+            padding: 5px 14px;
+            font-weight: 700;
+        }
+
+        /* Ver / Editar */
+        .btn-outline-primary {
+            --bs-btn-color: #111111;
+            --bs-btn-border-color: #111111;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #111111;
+            --bs-btn-hover-border-color: #111111;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #000000;
+            --bs-btn-active-border-color: #000000;
+            --bs-btn-focus-shadow-rgb: 17, 17, 17;
+        }
+
+        /* QR */
+        .btn-outline-dark {
+            --bs-btn-color: #111111;
+            --bs-btn-border-color: #9aa0aa;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #9aa0aa;
+            --bs-btn-hover-border-color: #9aa0aa;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #6c757d;
+            --bs-btn-active-border-color: #6c757d;
+        }
+
+        /* Eliminar */
+        .btn-outline-danger {
+            --bs-btn-color: #bb0a21;
+            --bs-btn-border-color: #bb0a21;
+            --bs-btn-hover-color: #ffffff;
+            --bs-btn-hover-bg: #bb0a21;
+            --bs-btn-hover-border-color: #bb0a21;
+            --bs-btn-active-color: #ffffff;
+            --bs-btn-active-bg: #8f0719;
+            --bs-btn-active-border-color: #8f0719;
+            --bs-btn-focus-shadow-rgb: 187, 10, 33;
+        }
+
+
+        /* ==========================================================
+           ESTADOS
+           ========================================================== */
+
+        .badge {
+            border-radius: 10px;
+            padding: 8px 14px;
+            font-weight: 700;
+            font-size: 0.8rem;
+        }
+
+        .badge.bg-success {
+            background-color: #dff3e8 !important;
+            color: #0f5132 !important;
+            border: 1px solid #a9dcc0;
+        }
+
+        .badge.bg-warning {
+            background-color: #fff3cd !important;
+            color: #664d03 !important;
+            border: 1px solid #f1d98a;
+        }
+
+        .badge.bg-danger {
+            background-color: #fbe0e3 !important;
+            color: #8f0719 !important;
+            border: 1px solid #efa8b0;
+        }
+
+        .badge.bg-secondary {
+            background-color: #e9ecef !important;
+            color: #343a40 !important;
+            border: 1px solid #ced4da;
+        }
+
+        /* Estados de los medicamentos */
+
+        .medicamento-vigente {
+            background-color: #d1e7dd !important;
+            color: #0f5132 !important;
+        }
+
+        .medicamento-proximo {
+            background-color: #fff3cd !important;
+            color: #664d03 !important;
+        }
+
+        .medicamento-caducado {
+            background-color: #f8d7da !important;
+            color: #842029 !important;
+        }
+
+        .badge-estado {
+            padding: 7px 12px;
+            border-radius: 20px;
+        }
+
+
+        /* ==========================================================
+           ALERTAS
+           ========================================================== */
+
+        .alert {
+            border-radius: 12px;
+            color: var(--negro);
+        }
+
+
+        /* ==========================================================
+           MODALES
+           ========================================================== */
+
+        .modal-content {
+            background-color: #ffffff;
+            color: var(--negro);
+            border: none;
+            border-radius: 16px;
+            overflow: hidden;
+        }
+
+        .modal-header {
+            background-color: #0b0b0d;
+            color: #ffffff;
+            border-bottom: 3px solid var(--audi-rojo);
+        }
+
+        .modal-header .btn-close {
+            filter: invert(1);
+        }
+
+        .modal-title {
+            font-weight: 700;
+        }
+
+        .modal-footer {
+            background-color: #f4f5f7;
+            border-top: 1px solid var(--linea);
+        }
+
+        .modal-footer .btn {
+            padding: 7px 22px;
+        }
+
+        /* QR */
+
+        .qr-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 250px;
+        }
+
+        /* Zona de silencio blanca para que el celular lea el QR */
+        .qr-container img,
+        .qr-container canvas {
+            background: #fff;
+            padding: 16px;
+            max-width: 100%;
+            height: auto;
+            box-sizing: content-box;
+        }
+
 
         /* CONTENEDOR DEL QR */
 
@@ -217,18 +849,23 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
             display: flex;
             justify-content: center;
             align-items: center;
-            padding: 20px;
+            padding: 10px;
+            min-height: 250px;
         }
 
-        #contenedorQR img {
-            max-width: 250px;
+        #contenedorQR img,
+        #contenedorQR canvas {
+            background: #fff;
+            padding: 16px;
+            max-width: 100%;
             height: auto;
+            box-sizing: content-box;
         }
 
         .folio-qr {
-            font-weight: bold;
-            font-size: 18px;
-            margin-bottom: 15px;
+            font-weight: 800;
+            font-size: 1.1rem;
+            margin-bottom: 10px;
         }
 
     </style>
@@ -243,27 +880,35 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
         NAVBAR
         ===================================================== -->
 
-    <nav class="navbar navbar-light bg-light shadow-sm fixed-top">
+    <nav class="navbar navbar-dark fixed-top">
 
         <div class="container-fluid">
 
-            <div class="border-start ps-3">
+            <div class="d-flex align-items-center gap-3">
 
-                <h6 class="mb-0 titulo-audi">
-                    Planta Baja
-                </h6>
-
-            </div>
-
-
-            <div class="ms-auto d-flex align-items-center gap-2">
-                <a
-                    href="../../areas.php/plantaBaja.php"
-                    class="btn btn-outline-danger"
+                <!-- BOTÓN HAMBURGUESA -->
+                <button
+                    class="btn-menu"
+                    type="button"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#menuLateral"
+                    aria-controls="menuLateral"
+                    aria-label="Abrir menú"
                 >
-                    <i class="fas fa-arrow-left me-1"></i>
-                    Volver
-                </a>
+                    <i class="fas fa-bars"></i>
+                </button>
+
+                <div class="border-start ps-3">
+
+                    <h6 class="mb-0 titulo-audi">
+                        Planta Baja
+                    </h6>
+
+                    <small class="subtitulo-audi">
+                        Extintores
+                    </small>
+
+                </div>
 
             </div>
 
@@ -272,12 +917,95 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
     </nav>
 
 
+    <!-- =====================================================
+        MENÚ LATERAL (BOTÓN HAMBURGUESA)
+        ===================================================== -->
+
+    <div
+        class="offcanvas offcanvas-start menu-lateral"
+        tabindex="-1"
+        id="menuLateral"
+        aria-labelledby="menuLateralTitulo"
+    >
+
+        <div class="offcanvas-header">
+
+            <div>
+
+                <h5 class="menu-marca" id="menuLateralTitulo">SIPV</h5>
+
+                <p class="menu-submarca">Audi Center Insurgentes</p>
+
+                <span class="menu-detalle">
+                    Sistema Inteligente de Prevención y Verificación
+                </span>
+
+            </div>
+
+            <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="offcanvas"
+                aria-label="Cerrar"
+            ></button>
+
+        </div>
+
+
+        <div class="offcanvas-body">
+
+            <div class="menu-titulo">Navegación</div>
+
+            <a href="../../areas.php/plantaBaja.php" class="menu-link">
+                <i class="fas fa-arrow-left"></i>
+                Volver a Planta Baja
+            </a>
+
+            <a href="#" class="menu-link activo">
+                <i class="fas fa-fire-extinguisher"></i>
+                Extintores de Planta Baja
+            </a>
+
+            <div class="menu-titulo mt-4">Módulos</div>
+
+            <a href="../../../alertas/alertas.php" class="menu-link">
+                <i class="fas fa-bell"></i>
+                Centro de alertas
+            </a>
+
+            <a href="../../../calendario/index.html" class="menu-link">
+                <i class="fas fa-calendar-alt"></i>
+                Calendario
+            </a>
+
+            <a href="../../../documentos/documentos.php" class="menu-link">
+                <i class="fas fa-file-alt"></i>
+                Documentos
+            </a>
+
+            <a href="../../../reportes/reportes.php" class="menu-link">
+                <i class="fas fa-chart-bar"></i>
+                Reportes
+            </a>
+
+        </div>
+
+    </div>
+
+
 
     <!-- =====================================================
         CONTENEDOR DE MÉTRICAS
         ===================================================== -->
 
     <div class="container-fluid contenedor-metricas">
+
+        <?php if ($mensajeActual): ?>
+            <div class="alert alert-<?= $mensajeActual[0] ?> alert-dismissible fade show" role="alert">
+                <?= htmlspecialchars($mensajeActual[1]) ?>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+            </div>
+        <?php endif; ?>
 
         <div class="row g-3 mb-4">
 
@@ -331,9 +1059,9 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
         ENCABEZADO ACTIVOS + BOTÓN AGREGAR
         ===================================================== -->
 
-    <div class="container d-flex justify-content-between align-items-center mt-1 pt-3">
+    <div class="container-fluid contenedor-metricas d-flex justify-content-between align-items-center mt-1 pt-3">
 
-        <h5>ACTIVOS</h5>
+        <h5 class="titulo-activos">ACTIVOS</h5>
 
         <a
             href="../../agre.extintores/extintore1.php"
@@ -351,7 +1079,7 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
         TABLA DE EXTINTORES
         ===================================================== -->
 
-    <div class="container-fluid">
+    <div class="container-fluid contenedor-metricas">
 
         <div class="row g-4 mt-1">
 
@@ -480,6 +1208,18 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
                                                         QR
                                                     </button>
 
+                                                    <button
+                                                        type="button"
+                                                        class="btn btn-outline-danger btn-sm"
+                                                        title="Eliminar extintor"
+                                                        data-id="<?= (int) $extintor['id_extintor'] ?>"
+                                                        data-folio="<?= htmlspecialchars($extintor['identificador'], ENT_QUOTES) ?>"
+                                                        onclick="abrirModalEliminar(this)"
+                                                    >
+                                                        <i class="fas fa-trash me-1"></i>
+                                                        Eliminar
+                                                    </button>
+
                                                 </div>
 
                                             </td>
@@ -582,9 +1322,63 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
 
 
 
+    <!-- =====================================================
+        MODAL ELIMINAR EXTINTOR
+        ===================================================== -->
+
+    <div
+        class="modal fade"
+        id="modalEliminar"
+        tabindex="-1"
+        aria-hidden="true"
+    >
+
+        <div class="modal-dialog modal-dialog-centered">
+
+            <form method="post" class="modal-content">
+
+                <input type="hidden" name="csrf" value="<?= htmlspecialchars($csrf) ?>">
+                <input type="hidden" name="accion" value="eliminar_extintor">
+                <input type="hidden" name="id_extintor" id="elimId" value="0">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">
+                        <i class="fas fa-trash me-2"></i>
+                        Eliminar extintor
+                    </h5>
+                    <button
+                        type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Cerrar"
+                    ></button>
+                </div>
+
+                <div class="modal-body">
+                    ¿Seguro que quieres eliminar el extintor
+                    <strong id="elimFolio"></strong>?
+                    También se eliminará su historial de revisiones.
+                    Esta acción no se puede deshacer.
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        Cancelar
+                    </button>
+                    <button type="submit" class="btn btn-danger">Eliminar</button>
+                </div>
+
+            </form>
+
+        </div>
+
+    </div>
+
+
+
     <!-- BOOTSTRAP JS -->
     <script
-        src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js">
+        src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js">
     </script>
 
 
@@ -631,6 +1425,20 @@ while ($fila = pg_fetch_assoc($resultadoExtintores)) {
 
         buscador.addEventListener('input', filtrarTabla);
         filtroEstado.addEventListener('change', filtrarTabla);
+
+
+        /* ELIMINAR EXTINTOR */
+        function abrirModalEliminar(boton) {
+
+            document.getElementById('elimId').value = boton.dataset.id;
+            document.getElementById('elimFolio').textContent =
+                boton.dataset.folio;
+
+            bootstrap.Modal.getOrCreateInstance(
+                document.getElementById('modalEliminar')
+            ).show();
+
+        }
 
 
         /* GENERAR QR DEL EXTINTOR */

@@ -44,7 +44,7 @@ if(isset($_POST['correo']) && isset($_POST['password'])){
             $_SESSION['rol'] = $usuario['rol'];
 
 
-            header("Location: ../inicio.php");
+            header("Location: ../pruebafina.php");
             exit();
 
 
