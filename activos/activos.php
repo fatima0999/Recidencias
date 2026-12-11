@@ -17,11 +17,11 @@ $activos = [
     ['titulo' => 'Luces Emergencia', 'desc' => 'Gestión de luces', 'icono' => 'fa-lightbulb', 'color' => 'warning', 'fondo' => '#fff3cd', 'acento' => '#ffc107', 'href' => '../activos/TODASLAS AREASACTI/LUCES.PHP'],
     ['titulo' => 'Detectores Humo', 'desc' => 'Gestión de detectores', 'icono' => 'fa-smog', 'color' => 'secondary', 'fondo' => '#e2e3e5', 'acento' => '#6c757d', 'href' => '../activos/TODASLAS AREASACTI/HUMO.PHP'],
     ['titulo' => 'Puntos de Reunión', 'desc' => 'Gestión de puntos', 'icono' => 'fa-location-dot', 'color' => 'primary', 'fondo' => '#cfe2ff', 'acento' => '#0d6efd', 'href' => '../activos/TODASLAS AREASACTI/puntos/puntos.php'],
-    ['titulo' => 'Documentos', 'desc' => 'Gestión de documentos', 'icono' => 'fa-file-lines', 'color' => 'primary', 'fondo' => '#cfe2ff', 'acento' => '#0d6efd', 'href' => '#'],
-    ['titulo' => 'Rutas Evacuación', 'desc' => 'Gestión de rutas', 'icono' => 'fa-person-walking-arrow-right', 'color' => 'success', 'fondo' => '#d1e7dd', 'acento' => '#198754', 'href' =>'../activos/TODASLAS AREASACTI/senalizaciones/senalizaciones.php' ],
+    ['titulo' => 'Documentos', 'desc' => 'Gestión de documentos', 'icono' => 'fa-file-lines', 'color' => 'primary', 'fondo' => '#cfe2ff', 'acento' => '#0d6efd', 'href' => '../activos/TODASLAS AREASACTI/Documentos.php'],
+    ['titulo' => 'Rutas Evacuación', 'desc' => 'Gestión de rutas', 'icono' => 'fa-person-walking-arrow-right', 'color' => 'success', 'fondo' => '#d1e7dd', 'acento' => '#198754', 'href' => '../activos/TODASLAS AREASACTI/rutas/rutas.php'],
     ['titulo' => 'Señalizaciones', 'desc' => 'Gestión de señales', 'icono' => 'fa-triangle-exclamation', 'color' => 'warning', 'fondo' => '#fff3cd', 'acento' => '#ffc107', 'href' => '../activos/TODASLAS AREASACTI/senalizaciones/senalizaciones.php'],
-    ['titulo' => 'Hidrantes', 'desc' => 'Gestión de hidrantes', 'icono' => 'fa-faucet-drip', 'color' => 'info', 'fondo' => '#cff4fc', 'acento' => '#0dcaf0', 'href' => '#'],
-    ['titulo' => 'Alarmas', 'desc' => 'Gestión de alarmas', 'icono' => 'fa-bell', 'color' => 'danger', 'fondo' => '#f8d7da', 'acento' => '#dc3545', 'href' => '#']
+    ['titulo' => 'Hidrantes', 'desc' => 'Gestión de hidrantes', 'icono' => 'fa-faucet-drip', 'color' => 'info', 'fondo' => '#cff4fc', 'acento' => '#0dcaf0', 'href' => '../activos/TODASLAS AREASACTI/Hidratantes/Hidratantes.php'],
+    ['titulo' => 'Alarmas', 'desc' => 'Gestión de alarmas', 'icono' => 'fa-bell', 'color' => 'danger', 'fondo' => '#f8d7da', 'acento' => '#dc3545', 'href' => '../activos/TODASLAS AREASACTI/ALARMAS.PHP'],
 ];
 ?>
 
@@ -713,6 +713,7 @@ $activos = [
                 </li>
 
                 <li>
+                    <!-- PENDIENTE: este enlace abre el formulario de detector de humo; cámbialo por el de señalizaciones -->
                     <a class="dropdown-item" href="./agre.senHumo/sen.Humo.php">
                         <i class="fa-solid fa-triangle-exclamation me-2"></i>
                         Agregar señalizaciones

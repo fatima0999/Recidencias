@@ -1,1674 +1,631 @@
 <?php
-/* ==========================================================
-   SIPV — BOTIQUINES DEL SÓTANO
-   ========================================================== */
+// =========================================================
+// SIPV - Botiquines de Segundo Nivel
+// Un solo archivo con tres vistas:
+//   botiquines.php              -> lista (agregar, QR, eliminar)
+//   botiquines.php?ver=ID       -> ficha del botiquín con sus insumos (también la abre el QR)
+//   botiquines.php?editar=ID    -> formulario para editar el botiquín
+// =========================================================
+session_start();
 
-require_once __DIR__ . '/../../../clases/conexion.php';
+$NIVEL = 'Segundo Nivel';  // piso que muestra esta página
+$DIAS_POR_VENCER = 30;     // margen de anticipación para "Por vencer"
 
-$conexionClase = new Conexion();
-$conexion = $conexionClase->conectar();
+// ---------- Busca la carpeta "recidencias" (donde está clases/conexion.php) ----------
+// Así el archivo funciona aunque lo pongas en otra carpeta.
+$dir = __DIR__; $RAIZ = '';
+for ($i = 0; $i < 6 && !file_exists($dir . '/clases/conexion.php'); $i++) {
+    $dir = dirname($dir); $RAIZ .= '../';
+}
+require_once $dir . '/clases/conexion.php';
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+/* TEMPORAL: revisión de sesión desactivada (actívala antes de entregar)
+if (empty($_SESSION['id_usuario'])) { header('Location: ' . $RAIZ . 'index.php'); exit; }
+*/
+$cn = (new Conexion())->conectar();
+$PAGINA = strtok($_SERVER['REQUEST_URI'], '?');
+
+// Token para que los formularios solo se envíen desde esta página
+if (empty($_SESSION['token_botiquines'])) $_SESSION['token_botiquines'] = bin2hex(random_bytes(16));
+$TOKEN = $_SESSION['token_botiquines'];
+
+$e = fn($t) => htmlspecialchars($t ?? '', ENT_QUOTES, 'UTF-8');
+$claseEstado = ['Al corriente' => 'corriente', 'Por vencer' => 'porvencer', 'Vencido' => 'vencido', 'Sin fecha' => 'sinfecha'];
+
+// Estado calculado con la próxima revisión
+$SQL_ESTADO = "
+    CASE
+        WHEN x.fecha_proxima_revision IS NULL THEN 'Sin fecha'
+        WHEN x.fecha_proxima_revision < CURRENT_DATE THEN 'Vencido'
+        WHEN x.fecha_proxima_revision <= CURRENT_DATE + $DIAS_POR_VENCER THEN 'Por vencer'
+        ELSE 'Al corriente'
+    END";
+// La tabla no tiene folio: se muestra como BOT-005 a partir del id
+function folioBot($id) { return 'BOT-' . str_pad((int)$id, 3, '0', STR_PAD_LEFT); }
+
+// Áreas de este piso (para el formulario y para validar)
+$resAreas = pg_query_params($cn,
+    "SELECT id_area, nombre_area FROM tb_areas WHERE nivel = $1 AND activo IS NOT FALSE ORDER BY nombre_area",
+    [$NIVEL]);
+$areas = $resAreas ? (pg_fetch_all($resAreas) ?: []) : [];
+$idsAreas = array_column($areas, 'id_area');
+
+// Trae un botiquín de este piso (o null)
+function obtenerBotiquin($cn, $id, $NIVEL, $SQL_ESTADO) {
+    $r = pg_query_params($cn, "
+        SELECT x.*, a.nombre_area, a.nivel, $SQL_ESTADO AS estado_revision
+        FROM tb_botiquines x JOIN tb_areas a ON a.id_area = x.id_area
+        WHERE x.id_botiquin = $1 AND a.nivel = $2", [(int)$id, $NIVEL]);
+    return $r ? (pg_fetch_assoc($r) ?: null) : null;
 }
 
-/* ==========================================================
-   CONFIGURACIÓN
-   ========================================================== */
-
-const DIAS_REVISION = 14;
-const DIAS_AVISO_REVISION = 3;
-const DIAS_AVISO_CADUCIDAD = 30;
-
-const ESTADOS_MEDICAMENTO = [
-    'Vigente',
-    'Próximo a caducar',
-    'Caducado'
-];
-
-$puedeEditar = true;
-
-if (empty($_SESSION['csrf_botiquines'])) {
-    $_SESSION['csrf_botiquines'] = bin2hex(random_bytes(16));
+// Lee y valida los datos del formulario (agregar y editar)
+function leerFormulario($cn, $idsAreas, $dir) {
+    $f = fn($k) => trim($_POST[$k] ?? '') === '' ? null : trim($_POST[$k]);
+    $d = [
+        'id_area' => $f('id_area'), 'tipo_botiquin' => $f('tipo_botiquin'),
+        'estado_fisico' => $f('estado_fisico') ?? 'Bueno', 'capacidad' => $f('capacidad'),
+        'fecha_instalacion' => $f('fecha_instalacion'),
+        'fecha_ultima_revision' => $f('fecha_ultima_revision'), 'fecha_proxima_revision' => $f('fecha_proxima_revision'),
+        'observaciones' => $f('observaciones'),
+    ];
+    $err = [];
+    if (!in_array($d['id_area'], $idsAreas, true)) $err[] = 'elige un área de este piso';
+    if (!$d['tipo_botiquin']) $err[] = 'escribe el tipo de botiquín';
+    if (!in_array($d['estado_fisico'], ['Bueno', 'Regular', 'Malo'], true)) $err[] = 'el estado físico no es válido';
+    if ($d['fecha_ultima_revision'] && $d['fecha_proxima_revision'] && $d['fecha_proxima_revision'] <= $d['fecha_ultima_revision'])
+        $err[] = 'la próxima revisión debe ser después de la última';
+    // Foto de evidencia (opcional): solo imágenes de hasta 5 MB
+    if (!$err && !empty($_FILES['evidencia_foto']['name'])) {
+        $arch = $_FILES['evidencia_foto'];
+        $ext = strtolower(pathinfo($arch['name'], PATHINFO_EXTENSION));
+        $esImagen = $arch['error'] === UPLOAD_ERR_OK && @getimagesize($arch['tmp_name']) !== false;
+        if (!$esImagen || !in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) || $arch['size'] > 5 * 1024 * 1024) {
+            $err[] = 'la evidencia debe ser una imagen JPG, PNG o WEBP de máximo 5 MB';
+        } else {
+            if (!is_dir($dir . '/archivos')) mkdir($dir . '/archivos', 0775, true);
+            $nombre = 'botiquin_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+            if (move_uploaded_file($arch['tmp_name'], $dir . '/archivos/' . $nombre)) $d['evidencia_foto'] = 'archivos/' . $nombre;
+            else $err[] = 'no se pudo guardar la foto';
+        }
+    }
+    return [$d, $err];
 }
 
-$csrf = $_SESSION['csrf_botiquines'];
+// ---------- Acciones (POST) ----------
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $accion = $_POST['accion'] ?? '';
+    $id = (int)($_POST['id_botiquin'] ?? 0);
+    $destino = $PAGINA;
+    $msg = ['tipo' => 'danger', 'texto' => 'No se pudo completar la acción.'];
 
-/* ==========================================================
-   FUNCIONES
-   ========================================================== */
+    if (!hash_equals($TOKEN, $_POST['token'] ?? '')) {
+        $msg['texto'] = 'La sesión expiró, intenta de nuevo.';
 
-function formatoFecha($fecha)
-{
-    if (empty($fecha)) {
-        return 'Sin registrar';
+    } elseif ($accion === 'agregar') {
+        [$d, $err] = leerFormulario($cn, $idsAreas, $dir);
+        if ($err) {
+            $msg['texto'] = 'Revisa: ' . implode(', ', $err) . '.';
+        } else {
+            $cols = array_keys($d);
+            $ok = pg_query_params($cn,
+                'INSERT INTO tb_botiquines (' . implode(', ', $cols) . ') VALUES (' .
+                implode(', ', array_map(fn($n) => '$' . $n, range(1, count($cols)))) . ') RETURNING id_botiquin', array_values($d));
+            $msg = $ok ? ['tipo' => 'success', 'texto' => 'Botiquín ' . folioBot(pg_fetch_result($ok, 0, 0)) . ' registrado correctamente.']
+                       : ['tipo' => 'danger',  'texto' => 'Error al guardar: ' . pg_last_error($cn)];
+        }
+
+    } elseif ($accion === 'actualizar' && obtenerBotiquin($cn, $id, $NIVEL, $SQL_ESTADO)) {
+        [$d, $err] = leerFormulario($cn, $idsAreas, $dir);
+        if ($err) {
+            $msg['texto'] = 'Revisa: ' . implode(', ', $err) . '.';
+            $destino = "$PAGINA?editar=$id";
+        } else {
+            $sets = []; $vals = [];
+            foreach ($d as $col => $val) { $vals[] = $val; $sets[] = "$col = $" . count($vals); }
+            $vals[] = $id;
+            $ok = pg_query_params($cn,
+                'UPDATE tb_botiquines SET ' . implode(', ', $sets) . ', updated_at = CURRENT_TIMESTAMP WHERE id_botiquin = $' . count($vals),
+                $vals);
+            $msg = $ok ? ['tipo' => 'success', 'texto' => 'Botiquín actualizado correctamente.']
+                       : ['tipo' => 'danger',  'texto' => 'Error al actualizar: ' . pg_last_error($cn)];
+            $destino = $ok ? "$PAGINA?ver=$id" : "$PAGINA?editar=$id";
+        }
+
+    } elseif ($accion === 'eliminar') {
+        // Solo borra botiquines de este piso. Primero sus insumos y luego el botiquín,
+        // todo junto (si algo falla no se borra nada).
+        if (obtenerBotiquin($cn, $id, $NIVEL, $SQL_ESTADO)) {
+            pg_query($cn, 'BEGIN');
+            $ok = pg_query_params($cn, 'DELETE FROM tb_botiquin_insumos WHERE id_botiquin = $1', [$id])
+               && pg_query_params($cn, 'DELETE FROM tb_botiquines WHERE id_botiquin = $1', [$id]);
+            pg_query($cn, $ok ? 'COMMIT' : 'ROLLBACK');
+            $msg = $ok ? ['tipo' => 'success', 'texto' => 'Botiquín ' . folioBot($id) . ' eliminado.']
+                       : ['tipo' => 'danger',  'texto' => 'No se pudo eliminar el botiquín: ' . pg_last_error($cn)];
+        }
     }
 
-    $fechaObj = DateTime::createFromFormat('Y-m-d', $fecha);
-
-    return $fechaObj
-        ? $fechaObj->format('d/m/Y')
-        : $fecha;
-}
-
-function diasHasta($fecha)
-{
-    if (empty($fecha)) {
-        return null;
-    }
-
-    try {
-        $hoy = new DateTime('today');
-        $otra = new DateTime($fecha);
-
-        return (int) $hoy->diff($otra)->format('%r%a');
-    } catch (Exception $e) {
-        return null;
-    }
-}
-
-function fechaValida($fecha)
-{
-    if (!is_string($fecha) || $fecha === '') {
-        return false;
-    }
-
-    $d = DateTime::createFromFormat('!Y-m-d', $fecha);
-
-    return $d && $d->format('Y-m-d') === $fecha;
-}
-
-function redirigirDetalle($idBotiquin, $mensaje)
-{
-    $ruta = strtok($_SERVER['REQUEST_URI'], '?');
-
-    header(
-        'Location: ' . $ruta . '?' .
-        http_build_query([
-            'botiquin' => (int) $idBotiquin,
-            'msg' => $mensaje
-        ])
-    );
-
+    $_SESSION['msg_botiquines'] = $msg;
+    header('Location: ' . $destino);   // evita reenviar el formulario al recargar
     exit;
 }
+$msg = $_SESSION['msg_botiquines'] ?? null;
+unset($_SESSION['msg_botiquines']);
 
-/* ==========================================================
-   PROCESAR FORMULARIOS
-   ========================================================== */
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-
-    $idBot = (int) ($_POST['id_botiquin'] ?? 0);
-    $accion = $_POST['accion'] ?? '';
-
-    if (
-        !$puedeEditar ||
-        !hash_equals($csrf, $_POST['csrf'] ?? '')
-    ) {
-        redirigirDetalle($idBot, 'error');
-    }
-
-    // Verificar que el botiquín exista y pertenezca al Segundo Nivel.
-    $verifica = pg_query_params(
-        $conexion,
-        "SELECT 1
-         FROM public.tb_botiquines b
-         JOIN public.tb_areas a ON a.id_area = b.id_area
-         WHERE b.id_botiquin = $1
-           AND a.nivel = 'Segundo Nivel'",
-        [$idBot]
-    );
-
-    if (!$verifica || pg_num_rows($verifica) === 0) {
-        redirigirDetalle($idBot, 'error');
-    }
-
-    /* AGREGAR / EDITAR MEDICAMENTO */
-
-    if ($accion === 'guardar_medicamento') {
-
-        $idMed = (int) ($_POST['id_medicamento'] ?? 0);
-        $nombre = trim($_POST['nombre_medicamento'] ?? '');
-        $presentacion = trim($_POST['presentacion'] ?? '');
-        $cantidad = $_POST['cantidad'] ?? '';
-        $minima = $_POST['cantidad_minima'] ?? '';
-        $caducidad = trim($_POST['fecha_caducidad'] ?? '');
-        $estado = $_POST['estado'] ?? '';
-
-        if (
-            $nombre === '' ||
-            !ctype_digit((string) $cantidad) ||
-            !ctype_digit((string) $minima) ||
-            !fechaValida($caducidad) ||
-            !in_array($estado, ESTADOS_MEDICAMENTO, true)
-        ) {
-            redirigirDetalle($idBot, 'invalido');
-        }
-
-        $presentacion = $presentacion === ''
-            ? null
-            : $presentacion;
-
-        if ($idMed > 0) {
-
-            $resultado = pg_query_params(
-                $conexion,
-                "UPDATE public.tb_medicamentos
-                 SET nombre_medicamento = $1,
-                     presentacion = $2,
-                     cantidad = $3,
-                     cantidad_minima = $4,
-                     fecha_caducidad = $5,
-                     estado = $6
-                 WHERE id_medicamento = $7
-                   AND id_botiquin = $8",
-                [
-                    $nombre,
-                    $presentacion,
-                    (int) $cantidad,
-                    (int) $minima,
-                    $caducidad,
-                    $estado,
-                    $idMed,
-                    $idBot
-                ]
-            );
-
-            redirigirDetalle($idBot, $resultado ? 'editado' : 'error');
-
-        } else {
-
-            $resultado = pg_query_params(
-                $conexion,
-                "INSERT INTO public.tb_medicamentos
-                    (id_botiquin, nombre_medicamento, presentacion,
-                     cantidad, cantidad_minima, fecha_caducidad, estado)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
-                [
-                    $idBot,
-                    $nombre,
-                    $presentacion,
-                    (int) $cantidad,
-                    (int) $minima,
-                    $caducidad,
-                    $estado
-                ]
-            );
-
-            redirigirDetalle($idBot, $resultado ? 'agregado' : 'error');
-        }
-    }
-
-    /* ELIMINAR MEDICAMENTO */
-
-    if ($accion === 'eliminar_medicamento') {
-
-        $idMed = (int) ($_POST['id_medicamento'] ?? 0);
-
-        $resultado = pg_query_params(
-            $conexion,
-            "DELETE FROM public.tb_medicamentos
-             WHERE id_medicamento = $1
-               AND id_botiquin = $2",
-            [$idMed, $idBot]
-        );
-
-        redirigirDetalle($idBot, $resultado ? 'eliminado' : 'error');
-    }
-
-    /* REGISTRAR REVISIÓN */
-
-    if ($accion === 'aceptar_revision') {
-
-        $resultado = pg_query_params(
-            $conexion,
-            "UPDATE public.tb_botiquines
-             SET fecha_ultima_revision = CURRENT_DATE,
-                 fecha_proxima_revision = CURRENT_DATE + $1::integer
-             WHERE id_botiquin = $2",
-            [DIAS_REVISION, $idBot]
-        );
-
-        redirigirDetalle($idBot, $resultado ? 'revisado' : 'error');
-    }
-
-    redirigirDetalle($idBot, 'error');
+// ---------- ¿Qué vista se muestra? ----------
+$vista = 'lista';
+if (isset($_GET['ver']) || isset($_GET['editar'])) {
+    $vista = isset($_GET['ver']) ? 'ver' : 'editar';
+    $x = obtenerBotiquin($cn, $_GET['ver'] ?? $_GET['editar'], $NIVEL, $SQL_ESTADO);
 }
 
-/* ==========================================================
-   MODO DETALLE DEL BOTIQUÍN
-   ========================================================== */
-
-$modoDetalle = isset($_GET['botiquin'])
-    && ctype_digit((string) $_GET['botiquin'])
-    && (int) $_GET['botiquin'] > 0;
-
-$botiquinDetalle = null;
-$medicamentos = [];
-$medCaducados = [];
-$medPorCaducar = [];
-
-if ($modoDetalle) {
-
-    $idBotiquin = (int) $_GET['botiquin'];
-
-    $sqlDetalle = "
-        SELECT
-            b.id_botiquin,
-            b.id_area,
-            b.tipo_botiquin,
-            b.estado_fisico,
-            b.capacidad,
-            b.fecha_instalacion,
-            b.fecha_ultima_revision,
-            b.fecha_proxima_revision,
-            b.evidencia_foto,
-            b.observaciones,
-            a.nombre_area,
-            a.nivel
-        FROM public.tb_botiquines b
-        JOIN public.tb_areas a ON a.id_area = b.id_area
-        WHERE b.id_botiquin = $1
-          AND a.nivel = 'Segundo Nivel'
-        LIMIT 1
-    ";
-
-    $consulta = pg_query_params(
-        $conexion,
-        $sqlDetalle,
-        [$idBotiquin]
-    );
-
-    if ($consulta) {
-        $botiquinDetalle = pg_fetch_assoc($consulta);
-    }
-
-    if ($botiquinDetalle) {
-
-        $consultaMedicamentos = pg_query_params(
-            $conexion,
-            "SELECT
-                id_medicamento,
-                nombre_medicamento,
-                presentacion,
-                cantidad,
-                cantidad_minima,
-                fecha_caducidad,
-                estado,
-                evidencia_foto
-             FROM public.tb_medicamentos
-             WHERE id_botiquin = $1
-             ORDER BY nombre_medicamento ASC",
-            [$idBotiquin]
-        );
-
-        if ($consultaMedicamentos) {
-
-            while ($med = pg_fetch_assoc($consultaMedicamentos)) {
-
-                $dias = diasHasta($med['fecha_caducidad']);
-                $med['dias_caducidad'] = $dias;
-
-                if ($dias !== null && $dias < 0) {
-                    $medCaducados[] = $med;
-                } elseif (
-                    $dias !== null &&
-                    $dias <= DIAS_AVISO_CADUCIDAD
-                ) {
-                    $medPorCaducar[] = $med;
-                }
-
-                $medicamentos[] = $med;
-            }
-        }
-    }
+if ($vista === 'lista') {
+    $res = pg_query_params($cn, "
+        SELECT x.id_botiquin, x.tipo_botiquin, x.fecha_proxima_revision, a.nombre_area,
+               $SQL_ESTADO AS estado_revision,
+               (SELECT COUNT(*) FROM tb_botiquin_insumos i WHERE i.id_botiquin = x.id_botiquin) AS num_insumos
+        FROM tb_botiquines x JOIN tb_areas a ON a.id_area = x.id_area
+        WHERE a.nivel = $1
+        ORDER BY x.fecha_proxima_revision ASC NULLS LAST, x.id_botiquin", [$NIVEL]);
+    $botiquines = $res ? (pg_fetch_all($res) ?: []) : [];
+    $cuenta = ['Al corriente' => 0, 'Por vencer' => 0, 'Vencido' => 0, 'Sin fecha' => 0];
+    foreach ($botiquines as $a) $cuenta[$a['estado_revision']]++;
+    $cumplimiento = $botiquines ? round($cuenta['Al corriente'] * 100 / count($botiquines)) : 0;
 }
 
-/* ==========================================================
-   CONTEOS DE BOTIQUINES DEL SÓTANO
-   ========================================================== */
-
-$sqlConteos = "
-    SELECT
-        COUNT(*) AS total,
-
-        COUNT(*) FILTER (
-            WHERE fecha_proxima_revision IS NOT NULL
-              AND fecha_proxima_revision >= CURRENT_DATE
-              AND fecha_proxima_revision <=
-                  CURRENT_DATE + " . DIAS_AVISO_REVISION . "
-        ) AS por_vencer,
-
-        COUNT(*) FILTER (
-            WHERE fecha_proxima_revision < CURRENT_DATE
-        ) AS vencidos,
-
-        COUNT(*) FILTER (
-            WHERE fecha_proxima_revision >
-                  CURRENT_DATE + " . DIAS_AVISO_REVISION . "
-        ) AS al_corriente,
-
-        COUNT(*) FILTER (
-            WHERE fecha_proxima_revision IS NULL
-        ) AS sin_fecha
-
-    FROM public.tb_botiquines b
-    JOIN public.tb_areas a ON a.id_area = b.id_area
-    WHERE a.nivel = 'Segundo Nivel'
-";
-
-$resultadoConteos = pg_query($conexion, $sqlConteos);
-
-$total = 0;
-$alCorriente = 0;
-$porVencer = 0;
-$vencidos = 0;
-$sinFecha = 0;
-
-if ($resultadoConteos) {
-    $conteos = pg_fetch_assoc($resultadoConteos);
-
-    $total = (int) $conteos['total'];
-    $alCorriente = (int) $conteos['al_corriente'];
-    $porVencer = (int) $conteos['por_vencer'];
-    $vencidos = (int) $conteos['vencidos'];
-    $sinFecha = (int) $conteos['sin_fecha'];
+// Campos del formulario (se usan en Agregar y en Editar)
+function camposFormulario($x, $areas, $e) {
+    $v = fn($k) => $e($x[$k] ?? '');
+    $sel = fn($k, $val) => (string)($x[$k] ?? '') === (string)$val ? 'selected' : '';
+    ob_start(); ?>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label">Tipo de botiquín *</label>
+        <input type="text" name="tipo_botiquin" class="form-control" list="tiposBotiquin" maxlength="50" required value="<?= $v('tipo_botiquin') ?>">
+        <datalist id="tiposBotiquin"><option value="Básico"><option value="Intermedio"><option value="Avanzado"></datalist>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Área *</label>
+        <select name="id_area" class="form-select" required>
+          <option value="">Selecciona un área</option>
+          <?php foreach ($areas as $ar): ?>
+            <option value="<?= (int)$ar['id_area'] ?>" <?= $sel('id_area', $ar['id_area']) ?>><?= $e($ar['nombre_area']) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Capacidad</label>
+        <input type="text" name="capacidad" class="form-control" maxlength="50" placeholder="Ej. 10 personas" value="<?= $v('capacidad') ?>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Estado físico</label>
+        <select name="estado_fisico" class="form-select">
+          <?php foreach (['Bueno', 'Regular', 'Malo'] as $op): ?>
+            <option <?= $sel('estado_fisico', $op) ?>><?= $op ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Fecha de instalación</label>
+        <input type="date" name="fecha_instalacion" class="form-control" value="<?= $v('fecha_instalacion') ?>">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Última revisión</label>
+        <input type="date" name="fecha_ultima_revision" class="form-control" value="<?= $v('fecha_ultima_revision') ?>">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Próxima revisión</label>
+        <input type="date" name="fecha_proxima_revision" class="form-control" value="<?= $v('fecha_proxima_revision') ?>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Foto de evidencia<?= !empty($x['evidencia_foto']) ? ' (deja vacío para conservar la actual)' : '' ?></label>
+        <input type="file" name="evidencia_foto" class="form-control" accept="image/jpeg,image/png,image/webp">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Observaciones</label>
+        <textarea name="observaciones" class="form-control" rows="2"><?= $v('observaciones') ?></textarea>
+      </div>
+    </div>
+    <?php return ob_get_clean();
 }
-
-/* ==========================================================
-   PORCENTAJE DE CUMPLIMIENTO
-   ========================================================== */
-
-$cumplimiento = $total > 0
-    ? round(($alCorriente / $total) * 100)
-    : 0;
-
-/* ==========================================================
-   ALERTAS DE MEDICAMENTOS POR BOTIQUÍN
-   ========================================================== */
-
-$sqlAlertas = "
-    SELECT
-        b.id_botiquin,
-
-        COUNT(m.id_medicamento) FILTER (
-            WHERE m.fecha_caducidad < CURRENT_DATE
-        ) AS caducados,
-
-        COUNT(m.id_medicamento) FILTER (
-            WHERE m.fecha_caducidad >= CURRENT_DATE
-              AND m.fecha_caducidad <=
-                  CURRENT_DATE + " . DIAS_AVISO_CADUCIDAD . "
-        ) AS por_caducar
-
-    FROM public.tb_botiquines b
-    JOIN public.tb_areas a ON a.id_area = b.id_area
-    LEFT JOIN public.tb_medicamentos m
-        ON m.id_botiquin = b.id_botiquin
-    WHERE a.nivel = 'Segundo Nivel'
-    GROUP BY b.id_botiquin
-";
-
-$alertasPorBotiquin = [];
-$totalCaducados = 0;
-$totalPorCaducar = 0;
-
-$resultadoAlertas = pg_query($conexion, $sqlAlertas);
-
-if ($resultadoAlertas) {
-    while ($fila = pg_fetch_assoc($resultadoAlertas)) {
-
-        $id = (int) $fila['id_botiquin'];
-        $cad = (int) $fila['caducados'];
-        $porCad = (int) $fila['por_caducar'];
-
-        $alertasPorBotiquin[$id] = [
-            'caducados' => $cad,
-            'por_caducar' => $porCad
-        ];
-
-        $totalCaducados += $cad;
-        $totalPorCaducar += $porCad;
-    }
-}
-
-/* ==========================================================
-   LISTA DE BOTIQUINES DEL SÓTANO
-   ========================================================== */
-
-$sqlBotiquines = "
-    SELECT
-        b.id_botiquin AS identificador,
-        b.fecha_ultima_revision,
-        b.fecha_proxima_revision,
-        b.estado_fisico,
-        b.tipo_botiquin,
-        a.nombre_area
-    FROM public.tb_botiquines b
-    JOIN public.tb_areas a ON a.id_area = b.id_area
-    WHERE a.nivel = 'Segundo Nivel'
-    ORDER BY b.id_botiquin ASC
-";
-
-$resultadoBotiquines = pg_query($conexion, $sqlBotiquines);
-
-/* ==========================================================
-   MENSAJES
-   ========================================================== */
-
-$mensajes = [
-    'agregado' => ['success', 'Medicamento agregado correctamente.'],
-    'editado' => ['success', 'Medicamento actualizado correctamente.'],
-    'eliminado' => ['success', 'Medicamento eliminado correctamente.'],
-    'revisado' => [
-        'success',
-        'Revisión registrada. La próxima revisión quedó a ' .
-        DIAS_REVISION . ' días.'
-    ],
-    'invalido' => [
-        'warning',
-        'Datos incompletos o no válidos. Revisa el formulario.'
-    ],
-    'error' => ['danger', 'No se pudo realizar la acción.']
-];
-
-$mensajeActual = $mensajes[$_GET['msg'] ?? ''] ?? null;
-
-$rutaActual = strtok($_SERVER['REQUEST_URI'], '?');
 ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Botiquines - Segundo Nivel | SIPV</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SIPV | Botiquines · <?= $e($NIVEL) ?></title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
+  <style>
+    :root { --rojo-audi: #bb0a21; }
+    body { background: #fff; color: #111; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body.fondo-gris { background: #f6f7f9; }
 
-    <link
-        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
-        rel="stylesheet"
-    >
+    /* Barra superior */
+    .sipv-nav { background: #0b0b0d; min-height: 80px; border-bottom: 3px solid var(--rojo-audi); }
+    .btn-menu { background: #1f1f23; color: #fff; border: 1px solid #555; border-radius: 10px; font-size: 1.4rem; padding: .35rem .7rem; }
+    .btn-menu:hover { background: var(--rojo-audi); color: #fff; }
+    .nav-titulo { color: #fff; font-weight: 900; font-size: 1.6rem; letter-spacing: 1px; text-transform: uppercase; line-height: 1.1; }
+    .nav-subtitulo { color: #ddd; font-size: .95rem; }
 
-    <link
-        rel="stylesheet"
-        href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
-    >
+    /* Tarjetas de resumen */
+    .tarjeta { border: 1.5px solid #111; border-top: 6px solid #111; border-radius: 12px; padding: 1rem 1.3rem; height: 100%; background: #fff; }
+    .tarjeta span { font-weight: 600; font-size: .9rem; text-transform: uppercase; }
+    .tarjeta strong { display: block; font-size: 1.9rem; font-weight: 900; line-height: 1.2; }
 
-    <style>
-        body {
-            padding-top: 100px;
-        }
+    /* Título y botón Agregar */
+    .titulo-pagina { font-size: 1.6rem; font-weight: 900; letter-spacing: 2px; border-left: 5px solid var(--rojo-audi); padding-left: 14px; margin: 0; }
+    .btn-agregar { background: var(--rojo-audi); color: #fff; font-weight: 700; border-radius: 10px; padding: .55rem 1.2rem; font-size: 1.05rem; }
+    .btn-agregar:hover { background: #d40f28; color: #fff; }
 
-        .contenedor-metricas {
-            padding-left: 20px;
-            padding-right: 20px;
-        }
+    /* Caja de la tabla */
+    .caja { border: 1.5px solid #111; border-radius: 12px; overflow: hidden; background: #fff; }
+    .caja-cabecera { padding: 1rem 1.3rem; border-bottom: 3px solid var(--rojo-audi); }
+    .caja-cabecera h5 { font-weight: 900; margin: 0; }
+    .caja-cabecera i { color: var(--rojo-audi); margin-right: .6rem; }
+    .tabla thead th { background: #f2f3f5; font-weight: 900; font-size: .85rem; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--rojo-audi); padding: 1rem; }
+    .tabla thead th:first-child { border-top-left-radius: 10px; } .tabla thead th:last-child { border-top-right-radius: 10px; }
+    .tabla td { padding: .9rem 1rem; vertical-align: middle; }
+    .tabla .folio { font-weight: 800; }
+    .sin-registros { color: #666; font-weight: 600; }
 
-        @media (max-width: 768px) {
+    .estado { font-weight: 700; padding: .3rem .8rem; border-radius: 6px; font-size: .85rem; white-space: nowrap; }
+    .estado.corriente { color: #146c43; background: #e8f5ee; }
+    .estado.porvencer { color: #8a6100; background: #fff3cd; }
+    .estado.vencido   { color: #b02a37; background: #fdeaec; }
+    .estado.sinfecha  { color: #555;    background: #f0f0f0; }
 
-            body {
-                padding-top: 90px;
-            }
+    .btn-accion { color: #111; border: 1.5px solid #111; font-weight: 700; padding: .3rem .8rem; border-radius: 8px; background: #fff; }
+    .btn-accion:hover { background: #111; color: #fff; }
+    .btn-accion.gris { color: #6c757d; border-color: #c8c8c8; }
+    .btn-accion.gris:hover { background: #6c757d; border-color: #6c757d; color: #fff; }
+    .btn-accion.rojo { color: var(--rojo-audi); border-color: var(--rojo-audi); }
+    .btn-accion.rojo:hover { background: var(--rojo-audi); color: #fff; }
 
-            .contenedor-metricas {
-                padding-left: 12px;
-                padding-right: 12px;
-            }
+    /* Ficha (vista Ver) */
+    .ficha { max-width: 1050px; margin: 0 auto; }
+    .ficha .bloque { background: #fff; border: 1.5px solid #111; border-top: 4px solid #111; border-radius: 8px; margin-bottom: 1.5rem; }
+    .ficha .encabezado { text-align: center; padding: 1.5rem; }
+    .ficha .encabezado h1 { font-weight: 600; margin: 0; }
+    .ficha .encabezado .num { color: var(--rojo-audi); font-size: 2rem; font-weight: 800; line-height: 1.2; }
+    .ficha .bloque-titulo { background: #f4f4f4; padding: .9rem 1.1rem; border-bottom: 1px solid #111; font-weight: 700; font-size: 1.1rem; }
+    .ficha .dato { margin-bottom: 1.1rem; }
+    .ficha .dato b { display: block; font-size: 1.05rem; }
+    .ficha .dato span { color: #333; }
+    .ficha .foto { max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid #ccc; }
 
-        }
+    .modal-header { background: #0b0b0d; color: #fff; border-bottom: 3px solid var(--rojo-audi); }
+    .modal-header .modal-title { font-weight: 800; }
+    .form-label { font-weight: 700; }
+    #codigoQR { display: inline-block; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 10px; }
+    #codigoQR img, #codigoQR canvas { display: block; }
 
-        .card-header {
-            font-weight: 600;
-        }
+    /* Menú lateral (negro, igual que el de los módulos del Sótano) */
+    .menu-sipv { --bs-offcanvas-width: 280px; background: #0b0b0d; color: #fff; border-right: 3px solid var(--rojo-audi); }
+    .menu-sipv .offcanvas-header { align-items: flex-start; padding: 1.2rem 1.1rem 1rem; border-bottom: 1px solid #2a2a2e; }
+    .menu-sipv .menu-logo { color: var(--rojo-audi); font-weight: 900; font-size: 2rem; letter-spacing: 3px; line-height: 1; }
+    .menu-sipv .menu-empresa { font-weight: 800; font-size: .9rem; letter-spacing: .5px; margin-top: .5rem; }
+    .menu-sipv .menu-sistema { color: #cfcfcf; font-size: .75rem; margin-top: .3rem; }
+    .menu-sipv .offcanvas-body { padding: 1rem .9rem; }
+    .menu-sipv .menu-seccion { color: #9a9aa0; font-size: .75rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; margin: .6rem .4rem .5rem; }
+    .menu-sipv .nav-link { color: #fff; font-weight: 600; font-size: 1.02rem; padding: .65rem .9rem; border-radius: 8px; margin-bottom: .3rem; }
+    .menu-sipv .nav-link i { color: var(--rojo-audi); width: 24px; margin-right: .6rem; text-align: center; }
+    .menu-sipv .nav-link:hover { background: #1f1f23; color: #fff; }
+    .menu-sipv .nav-link.activo { background: var(--rojo-audi); color: #fff; }
+    .menu-sipv .nav-link.activo i { color: #fff; }
 
-        .qr-container {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 250px;
-        }
-
-        /* Zona de silencio blanca para que el celular lea el QR */
-        .qr-container img,
-        .qr-container canvas {
-            background: #fff;
-            padding: 16px;
-            max-width: 100%;
-            height: auto;
-            box-sizing: content-box;
-        }
-
-        .botiquin-titulo {
-            font-weight: 700;
-        }
-
-        .medicamento-vigente {
-            background-color: #d1e7dd;
-            color: #0f5132;
-        }
-
-        .medicamento-proximo {
-            background-color: #fff3cd;
-            color: #664d03;
-        }
-
-        .medicamento-caducado {
-            background-color: #f8d7da;
-            color: #842029;
-        }
-
-        .badge-estado {
-            padding: 7px 12px;
-            border-radius: 20px;
-        }
-
-        .fila-caducada > td {
-            background-color: #fdf0f1 !important;
-        }
-
-        .fila-por-caducar > td {
-            background-color: #fffaf0 !important;
-        }
-    </style>
+    /* Al imprimir no salen la barra ni los botones */
+    @media print {
+      .no-imprimir { display: none !important; }
+    }
+  </style>
 </head>
+<body class="<?= $vista === 'lista' ? '' : 'fondo-gris' ?>">
 
-<body>
-
-    <!-- =====================================================
-        NAVBAR
-        ===================================================== -->
-
-    <nav class="navbar navbar-light bg-light shadow-sm fixed-top">
-
-        <div class="container-fluid">
-
-            <div class="border-start ps-3">
-                <h6 class="mb-0 titulo-audi">
-                    Segundo Nivel
-                </h6>
-            </div>
-
-            <div class="ms-auto d-flex align-items-center gap-2">
-
-                <a
-                    href="../../areas.php/segundoNivel.php"
-                    class="btn btn-outline-danger"
-                >
-                    <i class="bi bi-arrow-left me-1"></i>
-                    Volver
-                </a>
-
-            </div>
-
-        </div>
-
-    </nav>
-
-
-<div class="container-fluid contenedor-metricas">
-
-<?php if ($mensajeActual): ?>
-    <div class="alert alert-<?php echo $mensajeActual[0]; ?> alert-dismissible fade show" role="alert">
-        <?php echo htmlspecialchars($mensajeActual[1]); ?>
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+  <!-- ===== Barra superior ===== -->
+  <nav class="sipv-nav d-flex align-items-center px-3 no-imprimir">
+    <button class="btn btn-menu me-3" type="button" data-bs-toggle="offcanvas" data-bs-target="#menuLateral">
+      <i class="fas fa-bars"></i>
+    </button>
+    <div class="border-start border-secondary ps-3">
+      <div class="nav-titulo"><?= $e($NIVEL) ?></div>
+      <div class="nav-subtitulo">Botiquines</div>
     </div>
-<?php endif; ?>
-
-
-<?php if ($modoDetalle): ?>
-
-    <?php if ($botiquinDetalle): ?>
-
-        <?php
-        $codigoBotiquin = 'BOT-' .
-            str_pad($botiquinDetalle['id_botiquin'], 3, '0', STR_PAD_LEFT);
-
-        $diasRevision = diasHasta(
-            $botiquinDetalle['fecha_proxima_revision']
-        );
-        ?>
-
-        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-            <div>
-                <h2 class="botiquin-titulo mb-1">
-                    <i class="bi bi-bandaid"></i>
-                    Botiquín <?php echo htmlspecialchars($codigoBotiquin); ?>
-                </h2>
-                <p class="text-muted mb-0">Información del botiquín del Segundo Nivel</p>
-            </div>
-
-            <div class="d-flex gap-2">
-                <?php if ($puedeEditar): ?>
-                    <form method="post"
-                          onsubmit="return confirmarRevision(<?php echo count($medCaducados); ?>);">
-                        <input type="hidden" name="csrf" value="<?php echo htmlspecialchars($csrf); ?>">
-                        <input type="hidden" name="accion" value="aceptar_revision">
-                        <input type="hidden" name="id_botiquin"
-                               value="<?php echo (int) $botiquinDetalle['id_botiquin']; ?>">
-
-                        <button type="submit" class="btn btn-success">
-                            <i class="bi bi-check2-circle"></i>
-                            Aceptar revisión
-                        </button>
-                    </form>
-                <?php endif; ?>
-
-                <a href="<?php echo htmlspecialchars($rutaActual); ?>"
-                   class="btn btn-secondary">
-                    <i class="bi bi-arrow-left"></i>
-                    Regresar
-                </a>
-            </div>
-        </div>
-
-        <?php if ($diasRevision !== null && $diasRevision < 0): ?>
-            <div class="alert alert-danger">
-                <strong>Revisión vencida.</strong>
-                Hace <?php echo abs($diasRevision); ?> día(s).
-                Revisa el botiquín y pulsa «Aceptar revisión».
-            </div>
-        <?php elseif ($diasRevision !== null && $diasRevision <= DIAS_AVISO_REVISION): ?>
-            <div class="alert alert-warning">
-                La próxima revisión es en <?php echo $diasRevision; ?> día(s).
-            </div>
-        <?php elseif ($diasRevision === null): ?>
-            <div class="alert alert-secondary">
-                Este botiquín no tiene fecha de revisión registrada.
-            </div>
-        <?php endif; ?>
-
-        <?php if (count($medCaducados) > 0): ?>
-            <div class="alert alert-danger">
-                <h5><?php echo count($medCaducados); ?> medicamento(s) caducado(s)</h5>
-                <ul class="mb-0">
-                    <?php foreach ($medCaducados as $med): ?>
-                        <li>
-                            <strong><?php echo htmlspecialchars($med['nombre_medicamento']); ?></strong>
-                            — caducó el <?php echo formatoFecha($med['fecha_caducidad']); ?>.
-                        </li>
-                    <?php endforeach; ?>
-                </ul>
-            </div>
-        <?php endif; ?>
-
-        <?php if (count($medPorCaducar) > 0): ?>
-            <div class="alert alert-warning">
-                <h5><?php echo count($medPorCaducar); ?> medicamento(s) por caducar</h5>
-                <ul class="mb-0">
-                    <?php foreach ($medPorCaducar as $med): ?>
-                        <li>
-                            <strong><?php echo htmlspecialchars($med['nombre_medicamento']); ?></strong>
-                            — caduca el <?php echo formatoFecha($med['fecha_caducidad']); ?>.
-                        </li>
-                    <?php endforeach; ?>
-                </ul>
-            </div>
-        <?php endif; ?>
-
-
-        <div class="row g-4">
-
-            <div class="col-lg-8">
-                <div class="card shadow-sm">
-                    <div class="card-header bg-white">
-                        <i class="bi bi-info-circle"></i>
-                        Información del botiquín
-                    </div>
-
-                    <div class="card-body">
-                        <div class="row g-3">
-
-                            <div class="col-md-6">
-                                <strong>Identificador:</strong>
-                                <div><?php echo htmlspecialchars($codigoBotiquin); ?></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <strong>Área:</strong>
-                                <div><?php echo htmlspecialchars($botiquinDetalle['nombre_area'] ?? 'Sin registrar'); ?></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <strong>Nivel:</strong>
-                                <div><?php echo htmlspecialchars($botiquinDetalle['nivel'] ?? 'Segundo Nivel'); ?></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <strong>Tipo de botiquín:</strong>
-                                <div><?php echo htmlspecialchars($botiquinDetalle['tipo_botiquin'] ?? 'Sin registrar'); ?></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <strong>Estado físico:</strong>
-                                <div><?php echo htmlspecialchars($botiquinDetalle['estado_fisico'] ?? 'Sin registrar'); ?></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <strong>Capacidad:</strong>
-                                <div><?php echo htmlspecialchars($botiquinDetalle['capacidad'] ?? 'Sin registrar'); ?></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <strong>Fecha de última revisión:</strong>
-                                <div><?php echo formatoFecha($botiquinDetalle['fecha_ultima_revision']); ?></div>
-                            </div>
-
-                            <div class="col-md-6">
-                                <strong>Próxima revisión:</strong>
-                                <div><?php echo formatoFecha($botiquinDetalle['fecha_proxima_revision']); ?></div>
-                            </div>
-
-                            <div class="col-12">
-                                <strong>Observaciones:</strong>
-                                <div class="mt-2 p-3 bg-light rounded">
-                                    <?php
-                                    echo !empty($botiquinDetalle['observaciones'])
-                                        ? nl2br(htmlspecialchars($botiquinDetalle['observaciones']))
-                                        : 'Sin observaciones registradas.';
-                                    ?>
-                                </div>
-                            </div>
-
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-lg-4">
-                <div class="card shadow-sm h-100">
-                    <div class="card-header bg-white">
-                        <i class="bi bi-qr-code"></i>
-                        Identificador QR
-                    </div>
-
-                    <div class="card-body text-center">
-                        <div id="qrDetalle" class="qr-container"></div>
-                        <h5 class="mt-3"><?php echo htmlspecialchars($codigoBotiquin); ?></h5>
-                        <small class="text-muted">Código de identificación del botiquín</small>
-                    </div>
-                </div>
-            </div>
-
-        </div>
-
-
-        <div class="card shadow-sm mt-4">
-            <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                <span>
-                    <i class="bi bi-capsule"></i>
-                    Medicamentos del botiquín
-                </span>
-
-                <?php if ($puedeEditar): ?>
-                    <button type="button"
-                            class="btn btn-primary btn-sm"
-                            onclick="abrirModalMedicamento()">
-                        <i class="bi bi-plus-circle"></i>
-                        Agregar medicamento
-                    </button>
-                <?php endif; ?>
-            </div>
-
-            <div class="card-body">
-
-                <?php if (count($medicamentos) > 0): ?>
-
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-hover align-middle">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Medicamento</th>
-                                    <th>Presentación</th>
-                                    <th>Cantidad</th>
-                                    <th>Cantidad mínima</th>
-                                    <th>Fecha de caducidad</th>
-                                    <th>Estado</th>
-                                    <?php if ($puedeEditar): ?>
-                                        <th class="text-center">Acciones</th>
-                                    <?php endif; ?>
-                                </tr>
-                            </thead>
-
-                            <tbody>
-                            <?php foreach ($medicamentos as $med): ?>
-
-                                <?php
-                                $estado = trim($med['estado'] ?? '');
-                                $dias = $med['dias_caducidad'];
-
-                                $claseEstado = '';
-
-                                if ($estado === 'Vigente') {
-                                    $claseEstado = 'medicamento-vigente';
-                                } elseif ($estado === 'Próximo a caducar') {
-                                    $claseEstado = 'medicamento-proximo';
-                                } elseif ($estado === 'Caducado') {
-                                    $claseEstado = 'medicamento-caducado';
-                                }
-
-                                $claseFila = '';
-
-                                if ($dias !== null && $dias < 0) {
-                                    $claseFila = 'fila-caducada';
-                                } elseif ($dias !== null && $dias <= DIAS_AVISO_CADUCIDAD) {
-                                    $claseFila = 'fila-por-caducar';
-                                }
-                                ?>
-
-                                <tr class="<?php echo $claseFila; ?>">
-                                    <td><?php echo htmlspecialchars($med['nombre_medicamento']); ?></td>
-
-                                    <td><?php echo htmlspecialchars($med['presentacion'] ?? 'Sin registrar'); ?></td>
-
-                                    <td><?php echo (int) $med['cantidad']; ?></td>
-
-                                    <td><?php echo (int) $med['cantidad_minima']; ?></td>
-
-                                    <td>
-                                        <?php echo formatoFecha($med['fecha_caducidad']); ?>
-
-                                        <?php if ($dias !== null && $dias < 0): ?>
-                                            <br>
-                                            <small class="text-danger fw-semibold">
-                                                Caducó hace <?php echo abs($dias); ?> día(s)
-                                            </small>
-                                        <?php elseif ($dias !== null && $dias <= DIAS_AVISO_CADUCIDAD): ?>
-                                            <br>
-                                            <small class="text-warning-emphasis fw-semibold">
-                                                Caduca en <?php echo $dias; ?> día(s)
-                                            </small>
-                                        <?php endif; ?>
-                                    </td>
-
-                                    <td>
-                                        <span class="badge badge-estado <?php echo $claseEstado; ?>">
-                                            <?php echo htmlspecialchars($estado); ?>
-                                        </span>
-                                    </td>
-
-                                    <?php if ($puedeEditar): ?>
-                                        <td class="text-center text-nowrap">
-
-                                            <button
-                                                type="button"
-                                                class="btn btn-outline-primary btn-sm"
-                                                title="Editar"
-                                                data-id="<?php echo (int) $med['id_medicamento']; ?>"
-                                                data-nombre="<?php echo htmlspecialchars($med['nombre_medicamento'], ENT_QUOTES, 'UTF-8'); ?>"
-                                                data-presentacion="<?php echo htmlspecialchars($med['presentacion'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-                                                data-cantidad="<?php echo (int) $med['cantidad']; ?>"
-                                                data-minima="<?php echo (int) $med['cantidad_minima']; ?>"
-                                                data-caducidad="<?php echo htmlspecialchars($med['fecha_caducidad'] ?? ''); ?>"
-                                                data-estado="<?php echo htmlspecialchars($estado, ENT_QUOTES, 'UTF-8'); ?>"
-                                                onclick="abrirModalMedicamento(this)">
-                                                <i class="bi bi-pencil-square"></i>
-                                            </button>
-
-                                            <button
-                                                type="button"
-                                                class="btn btn-outline-danger btn-sm"
-                                                title="Eliminar"
-                                                data-id="<?php echo (int) $med['id_medicamento']; ?>"
-                                                data-nombre="<?php echo htmlspecialchars($med['nombre_medicamento'], ENT_QUOTES, 'UTF-8'); ?>"
-                                                onclick="abrirModalEliminar(this)">
-                                                <i class="bi bi-trash"></i>
-                                            </button>
-
-                                        </td>
-                                    <?php endif; ?>
-                                </tr>
-
-                            <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-
-                <?php else: ?>
-
-                    <div class="alert alert-info mb-0">
-                        <i class="bi bi-info-circle"></i>
-                        Este botiquín todavía no tiene medicamentos registrados.
-                    </div>
-
-                <?php endif; ?>
-
-            </div>
-        </div>
-
-
-        <div class="card shadow-sm mt-4">
-            <div class="card-header bg-white">
-                <i class="bi bi-clipboard-check"></i>
-                Estados de medicamentos
-            </div>
-
-            <div class="card-body">
-                <div class="row g-3">
-
-                    <div class="col-md-4">
-                        <div class="p-3 rounded medicamento-vigente">
-                            <strong>Vigente</strong><br>
-                            <small>El medicamento está registrado como vigente.</small>
-                        </div>
-                    </div>
-
-                    <div class="col-md-4">
-                        <div class="p-3 rounded medicamento-proximo">
-                            <strong>Próximo a caducar</strong><br>
-                            <small>Requiere seguimiento por su fecha de caducidad.</small>
-                        </div>
-                    </div>
-
-                    <div class="col-md-4">
-                        <div class="p-3 rounded medicamento-caducado">
-                            <strong>Caducado</strong><br>
-                            <small>El medicamento se encuentra registrado como caducado.</small>
-                        </div>
-                    </div>
-
-                </div>
-            </div>
-        </div>
-
-
-        <?php if ($puedeEditar): ?>
-
-        <!-- MODAL AGREGAR / EDITAR MEDICAMENTO -->
-
-        <div class="modal fade" id="modalMedicamento" tabindex="-1" aria-hidden="true">
-            <div class="modal-dialog modal-dialog-centered">
-
-                <form method="post" class="modal-content">
-
-                    <input type="hidden" name="csrf" value="<?php echo htmlspecialchars($csrf); ?>">
-                    <input type="hidden" name="accion" value="guardar_medicamento">
-                    <input type="hidden" name="id_botiquin"
-                           value="<?php echo (int) $botiquinDetalle['id_botiquin']; ?>">
-                    <input type="hidden" name="id_medicamento" id="medId" value="0">
-
-                    <div class="modal-header">
-                        <h5 class="modal-title" id="medTitulo">Agregar medicamento</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                    </div>
-
-                    <div class="modal-body">
-                        <div class="row g-3">
-
-                            <div class="col-12">
-                                <label class="form-label" for="medNombre">Medicamento</label>
-                                <input type="text" class="form-control"
-                                       name="nombre_medicamento" id="medNombre"
-                                       maxlength="150" required>
-                            </div>
-
-                            <div class="col-12">
-                                <label class="form-label" for="medPresentacion">Presentación</label>
-                                <input type="text" class="form-control"
-                                       name="presentacion" id="medPresentacion"
-                                       maxlength="150" placeholder="Ej. Tabletas 500 mg">
-                            </div>
-
-                            <div class="col-6">
-                                <label class="form-label" for="medCantidad">Cantidad</label>
-                                <input type="number" class="form-control"
-                                       name="cantidad" id="medCantidad"
-                                       min="0" step="1" required>
-                            </div>
-
-                            <div class="col-6">
-                                <label class="form-label" for="medMinima">Cantidad mínima</label>
-                                <input type="number" class="form-control"
-                                       name="cantidad_minima" id="medMinima"
-                                       min="0" step="1" required>
-                            </div>
-
-                            <div class="col-6">
-                                <label class="form-label" for="medCaducidad">Fecha de caducidad</label>
-                                <input type="date" class="form-control"
-                                       name="fecha_caducidad" id="medCaducidad" required>
-                            </div>
-
-                            <div class="col-6">
-                                <label class="form-label" for="medEstado">Estado</label>
-                                <select class="form-select" name="estado" id="medEstado" required>
-                                    <?php foreach (ESTADOS_MEDICAMENTO as $opcion): ?>
-                                        <option value="<?php echo htmlspecialchars($opcion); ?>">
-                                            <?php echo htmlspecialchars($opcion); ?>
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-
-                        </div>
-                    </div>
-
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
-                            Cancelar
-                        </button>
-                        <button type="submit" class="btn btn-primary">Guardar</button>
-                    </div>
-
-                </form>
-            </div>
-        </div>
-
-
-        <!-- MODAL ELIMINAR MEDICAMENTO -->
-
-        <div class="modal fade" id="modalEliminar" tabindex="-1" aria-hidden="true">
-            <div class="modal-dialog modal-dialog-centered">
-
-                <form method="post" class="modal-content">
-
-                    <input type="hidden" name="csrf" value="<?php echo htmlspecialchars($csrf); ?>">
-                    <input type="hidden" name="accion" value="eliminar_medicamento">
-                    <input type="hidden" name="id_botiquin"
-                           value="<?php echo (int) $botiquinDetalle['id_botiquin']; ?>">
-                    <input type="hidden" name="id_medicamento" id="elimId" value="0">
-
-                    <div class="modal-header">
-                        <h5 class="modal-title">
-                            <i class="bi bi-trash"></i>
-                            Eliminar medicamento
-                        </h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                    </div>
-
-                    <div class="modal-body">
-                        ¿Seguro que quieres eliminar
-                        <strong id="elimNombre"></strong>?
-                        Esta acción no se puede deshacer.
-                    </div>
-
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
-                            Cancelar
-                        </button>
-                        <button type="submit" class="btn btn-danger">Eliminar</button>
-                    </div>
-
-                </form>
-            </div>
-        </div>
-
-        <?php endif; ?>
-
-
-    <?php else: ?>
-
-        <div class="alert alert-danger">
-            <h4><i class="bi bi-exclamation-triangle"></i> Botiquín no encontrado</h4>
-            <p>No se encontró el botiquín solicitado o no pertenece al Segundo Nivel.</p>
-            <a href="<?php echo htmlspecialchars($rutaActual); ?>" class="btn btn-secondary">
-                Regresar a botiquines
-            </a>
-        </div>
-
+  </nav>
+
+  <!-- ===== Menú lateral ===== -->
+  <div class="offcanvas offcanvas-start menu-sipv" tabindex="-1" id="menuLateral">
+    <div class="offcanvas-header">
+      <div>
+        <div class="menu-logo">SIPV</div>
+        <div class="menu-empresa">AUDI CENTER<br>INSURGENTES</div>
+        <div class="menu-sistema">Sistema Inteligente de Prevención y Verificación</div>
+      </div>
+      <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas"></button>
+    </div>
+    <div class="offcanvas-body">
+      <div class="menu-seccion">Navegación</div>
+      <nav class="nav flex-column">
+        <a class="nav-link" href="<?= $RAIZ ?>activos/areas.php/SegundoNivel.php"><i class="fas fa-arrow-left"></i>Volver al <?= $e($NIVEL) ?></a>
+        <a class="nav-link activo" href="<?= $e($PAGINA) ?>"><i class="fas fa-kit-medical"></i>Botiquines</a>
+      </nav>
+      <div class="menu-seccion mt-3">Módulos</div>
+      <nav class="nav flex-column">
+        <a class="nav-link" href="<?= $RAIZ ?>alertas/alertas.php"><i class="fas fa-bell"></i>Centro de alertas</a>
+        <a class="nav-link" href="<?= $RAIZ ?>calendario/index.html"><i class="fas fa-calendar-days"></i>Calendario</a>
+        <a class="nav-link" href="documentos.php"><i class="fas fa-file-lines"></i>Documentos</a>
+      </nav>
+    </div>
+  </div>
+
+  <main class="container-fluid px-3 py-3">
+
+    <?php if ($msg): ?>
+      <div class="alert alert-<?= $e($msg['tipo']) ?> alert-dismissible fade show <?= $vista !== 'lista' ? 'ficha' : '' ?>">
+        <?= $e($msg['texto']) ?>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      </div>
     <?php endif; ?>
 
+<?php if ($vista !== 'lista' && !$x): ?>
+    <!-- ================= Botiquín no encontrado ================= -->
+    <div class="ficha">
+      <div class="alert alert-warning">No se encontró el botiquín en <?= $e($NIVEL) ?>.</div>
+      <a href="<?= $e($PAGINA) ?>" class="btn btn-accion">Regresar</a>
+    </div>
+
+<?php elseif ($vista === 'ver'):
+    $f = fn($v) => $v ? date('d/m/Y', strtotime($v)) : '—';
+    $datos = [
+        'ID' => folioBot($x['id_botiquin']), 'Tipo' => $x['tipo_botiquin'],
+        'Capacidad' => $x['capacidad'], 'Estado físico' => $x['estado_fisico'],
+        'Piso' => $x['nivel'], 'Área' => $x['nombre_area'],
+        'Fecha de instalación' => $f($x['fecha_instalacion']), 'Última revisión' => $f($x['fecha_ultima_revision']),
+        'Próxima revisión' => $f($x['fecha_proxima_revision']), 'Observaciones' => $x['observaciones'],
+    ];
+    $resI = pg_query_params($cn, "SELECT folio, nombre, tipo, presentacion, cantidad, cantidad_minima, unidad,
+                                         fecha_caducidad, estado, lote
+                                  FROM tb_botiquin_insumos WHERE id_botiquin = $1
+                                  ORDER BY fecha_caducidad ASC NULLS LAST, nombre", [(int)$x['id_botiquin']]);
+    $insumos = $resI ? (pg_fetch_all($resI) ?: []) : [];
+    $num = fn($n) => $n === null ? '—' : (str_contains($n, '.') ? rtrim(rtrim($n, '0'), '.') : $n);   // 10.50 -> 10.5, 10 -> 10
+    $resH = @pg_query_params($cn, "SELECT fecha_revision, tipo_revision, resultado FROM tb_revisiones
+                                    WHERE tipo_activo = 'botiquines' AND id_activo = $1 ORDER BY fecha_revision DESC", [(int)$x['id_botiquin']]);
+    $historial = $resH ? (pg_fetch_all($resH) ?: []) : [];
+?>
+    <!-- ================= Ficha del botiquín ================= -->
+    <div class="ficha">
+      <div class="bloque encabezado">
+        <h1>Botiquín</h1>
+        <div class="num"><?= $e(folioBot($x['id_botiquin'])) ?></div>
+        <span class="estado <?= $claseEstado[$x['estado_revision']] ?>"><?= $e($x['estado_revision']) ?></span>
+      </div>
+
+      <div class="bloque">
+        <div class="bloque-titulo">Información del botiquín</div>
+        <div class="row p-3 pb-0">
+          <?php foreach ($datos as $etq => $val): ?>
+            <div class="col-md-6 dato"><b><?= $e($etq) ?></b><span><?= $e($val !== null && $val !== '' ? $val : '—') ?></span></div>
+          <?php endforeach; ?>
+          <?php if ($x['evidencia_foto']): ?>
+            <div class="col-12 dato"><b>Evidencia</b><img class="foto mt-1" src="<?= $e($RAIZ . $x['evidencia_foto']) ?>" alt="Evidencia"></div>
+          <?php endif; ?>
+        </div>
+      </div>
+
+      <div class="bloque">
+        <div class="bloque-titulo">Insumos del botiquín (<?= count($insumos) ?>)</div>
+        <div class="table-responsive p-3">
+          <?php if (!$insumos): ?>
+            <p class="text-muted mb-0">Este botiquín no tiene insumos registrados.</p>
+          <?php else: ?>
+            <table class="table table-sm mb-0 align-middle">
+              <tr><th>Folio</th><th>Insumo</th><th>Tipo</th><th>Cantidad</th><th>Caducidad</th><th>Estado</th></tr>
+              <?php foreach ($insumos as $in):
+                  $bajo = $in['cantidad'] !== null && $in['cantidad_minima'] !== null && (float)$in['cantidad'] < (float)$in['cantidad_minima'];
+                  $caduco = $in['fecha_caducidad'] && $in['fecha_caducidad'] < date('Y-m-d'); ?>
+                <tr>
+                  <td><?= $e($in['folio']) ?></td>
+                  <td><?= $e($in['nombre']) ?><?= $in['presentacion'] ? '<small class="d-block text-muted">' . $e($in['presentacion']) . '</small>' : '' ?></td>
+                  <td><?= $e($in['tipo']) ?></td>
+                  <td class="<?= $bajo ? 'text-danger fw-bold' : '' ?>"><?= $e($num($in['cantidad'])) ?> <?= $e($in['unidad']) ?>
+                    <?php if ($bajo): ?><small class="d-block">Mínimo: <?= $e($num($in['cantidad_minima'])) ?></small><?php endif; ?></td>
+                  <td class="<?= $caduco ? 'text-danger fw-bold' : '' ?>"><?= $f($in['fecha_caducidad']) ?><?= $caduco ? '<small class="d-block">Caducado</small>' : '' ?></td>
+                  <td><?= $e($in['estado'] ?: '—') ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </table>
+          <?php endif; ?>
+        </div>
+      </div>
+
+      <?php if ($historial): ?>
+      <div class="bloque">
+        <div class="bloque-titulo">Historial de revisiones</div>
+        <div class="table-responsive p-3">
+          <table class="table table-sm mb-0">
+            <tr><th>Fecha</th><th>Tipo</th><th>Resultado</th></tr>
+            <?php foreach ($historial as $r): ?>
+              <tr><td><?= $f($r['fecha_revision']) ?></td><td><?= $e(ucfirst($r['tipo_revision'])) ?></td><td><?= $e(ucfirst(str_replace('_', ' ', $r['resultado']))) ?></td></tr>
+            <?php endforeach; ?>
+          </table>
+        </div>
+      </div>
+      <?php endif; ?>
+
+      <div class="bloque p-3 text-center no-imprimir">
+        <a href="<?= $e($PAGINA) ?>?editar=<?= (int)$x['id_botiquin'] ?>" class="btn btn-accion rojo me-2">Editar botiquín</a>
+        <a href="<?= $e($PAGINA) ?>" class="btn btn-accion">Regresar</a>
+      </div>
+    </div>
+
+<?php elseif ($vista === 'editar'): ?>
+    <!-- ================= Editar botiquín ================= -->
+    <div class="ficha">
+      <div class="bloque encabezado">
+        <h1>Editar botiquín</h1>
+        <div class="num"><?= $e(folioBot($x['id_botiquin'])) ?></div>
+      </div>
+      <form class="bloque" method="post" enctype="multipart/form-data">
+        <div class="bloque-titulo">Datos del botiquín</div>
+        <div class="p-3">
+          <input type="hidden" name="token" value="<?= $TOKEN ?>">
+          <input type="hidden" name="accion" value="actualizar">
+          <input type="hidden" name="id_botiquin" value="<?= (int)$x['id_botiquin'] ?>">
+          <?= camposFormulario($x, $areas, $e) ?>
+        </div>
+        <div class="p-3 text-center border-top">
+          <button type="submit" class="btn btn-accion rojo me-2"><i class="fas fa-save me-1"></i> Guardar cambios</button>
+          <a href="<?= $e($PAGINA) ?>?ver=<?= (int)$x['id_botiquin'] ?>" class="btn btn-accion">Cancelar</a>
+        </div>
+      </form>
+    </div>
 
 <?php else: ?>
-
-    <!-- =====================================================
-        VISTA PRINCIPAL (mismo diseño que extintores)
-        ===================================================== -->
-
-    <?php if ($totalCaducados > 0): ?>
-        <div class="alert alert-danger">
-            <i class="bi bi-exclamation-triangle-fill"></i>
-            Hay <strong><?php echo $totalCaducados; ?></strong>
-            medicamento(s) caducado(s) en los botiquines del Segundo Nivel.
-        </div>
-    <?php endif; ?>
-
-    <?php if ($totalPorCaducar > 0): ?>
-        <div class="alert alert-warning">
-            <i class="bi bi-hourglass-split"></i>
-            Hay <strong><?php echo $totalPorCaducar; ?></strong>
-            medicamento(s) por caducar en los próximos
-            <?php echo DIAS_AVISO_CADUCIDAD; ?> días.
-        </div>
-    <?php endif; ?>
-
-
-    <!-- MÉTRICAS -->
-
+    <!-- ================= Lista ================= -->
     <div class="row g-3 mb-4">
-
-        <!-- CUMPLIMIENTO -->
-        <div class="col-lg-3 col-md-6">
-            <div class="card p-3 border-start border-success border-4 shadow-sm">
-                <small class="text-muted">Cumplimiento</small>
-                <h3 class="fw-bold text-success m-0">
-                    <?php echo $cumplimiento; ?>%
-                </h3>
-            </div>
-        </div>
-
-        <!-- AL CORRIENTE -->
-        <div class="col-lg-3 col-md-6">
-            <div class="card p-3 border-start border-success border-4 shadow-sm">
-                <small class="text-muted">Al corriente</small>
-                <h3 class="fw-bold m-0">
-                    <?php echo $alCorriente; ?>
-                </h3>
-            </div>
-        </div>
-
-        <!-- POR VENCER -->
-        <div class="col-lg-3 col-md-6">
-            <div class="card p-3 border-start border-warning border-4 shadow-sm">
-                <small class="text-muted">Por vencer</small>
-                <h3 class="fw-bold text-warning m-0">
-                    <?php echo $porVencer; ?>
-                </h3>
-            </div>
-        </div>
-
-        <!-- VENCIDOS -->
-        <div class="col-lg-3 col-md-6">
-            <div class="card p-3 border-start border-danger border-4 shadow-sm">
-                <small class="text-muted">Vencidos</small>
-                <h3 class="fw-bold text-danger m-0">
-                    <?php echo $vencidos; ?>
-                </h3>
-            </div>
-        </div>
-
+      <div class="col-6 col-lg-3"><div class="tarjeta"><span>Cumplimiento</span><strong><?= $cumplimiento ?>%</strong></div></div>
+      <div class="col-6 col-lg-3"><div class="tarjeta"><span>Al corriente</span><strong><?= $cuenta['Al corriente'] ?></strong></div></div>
+      <div class="col-6 col-lg-3"><div class="tarjeta"><span>Por vencer</span><strong><?= $cuenta['Por vencer'] ?></strong></div></div>
+      <div class="col-6 col-lg-3"><div class="tarjeta"><span>Vencidos</span><strong><?= $cuenta['Vencido'] ?></strong></div></div>
     </div>
 
-
-    <!-- ENCABEZADO ACTIVOS + BOTÓN AGREGAR -->
-
-    <div class="d-flex justify-content-between align-items-center mt-1 pt-3">
-
-        <h5>ACTIVOS</h5>
-
-        <!-- Ajusta la ruta a tu archivo para agregar botiquines -->
-        <a
-            href="../../agre.botiquines/botiquines.php"
-            class="btn btn-primary"
-        >
-            <i class="bi bi-plus-lg me-1"></i>
-            Agregar
-        </a>
-
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h2 class="titulo-pagina">ACTIVOS</h2>
+      <button class="btn btn-agregar" data-bs-toggle="modal" data-bs-target="#modalAgregar">
+        <i class="fas fa-plus"></i> Agregar
+      </button>
     </div>
 
-
-    <!-- TABLA DE BOTIQUINES -->
-
-    <div class="row g-4 mt-1">
-
-        <div class="col-12">
-
-            <div class="card shadow-sm">
-
-                <div class="card-header bg-white">
-                    <h5 class="mb-0">
-                        <i class="bi bi-list-check me-2 text-primary"></i>
-                        Botiquines del Segundo Nivel
-                    </h5>
-                </div>
-
-                <div class="card-body">
-
-                    <!-- BUSCADOR Y FILTRO -->
-                    <div class="row g-2 mb-3">
-
-                        <div class="col-md-6">
-                            <input
-                                type="text"
-                                id="buscadorBotiquines"
-                                class="form-control"
-                                placeholder="Buscar por folio o área..."
-                            >
-                        </div>
-
-                        <div class="col-md-4">
-                            <select id="filtroEstado" class="form-select">
-                                <option value="">Todos los estados</option>
-                                <option value="al corriente">Al corriente</option>
-                                <option value="por vencer">Por vencer</option>
-                                <option value="vencido">Vencido</option>
-                                <option value="sin fecha">Sin fecha</option>
-                            </select>
-                        </div>
-
-                    </div>
-
-
-                    <!-- TABLA -->
-                    <div class="table-responsive">
-
-                        <table class="table table-hover align-middle" id="tablaBotiquines">
-
-                            <thead>
-                                <tr>
-                                    <th>Folio</th>
-                                    <th>Área</th>
-                                    <th>Última revisión</th>
-                                    <th>Próx. revisión</th>
-                                    <th>Estado</th>
-                                    <th>Medicamentos</th>
-                                    <th>Acciones</th>
-                                </tr>
-                            </thead>
-
-                            <tbody>
-
-                            <?php
-                            $hayBotiquines = false;
-
-                            if ($resultadoBotiquines):
-                                while ($botiquin = pg_fetch_assoc($resultadoBotiquines)):
-
-                                    $hayBotiquines = true;
-
-                                    $numeroBotiquin = (int) $botiquin['identificador'];
-
-                                    $codigo = 'BOT-' .
-                                        str_pad($numeroBotiquin, 3, '0', STR_PAD_LEFT);
-
-                                    $diferencia = diasHasta(
-                                        $botiquin['fecha_proxima_revision']
-                                    );
-
-                                    $estadoRevision = 'Sin fecha';
-                                    $claseEstado = 'bg-secondary';
-
-                                    if ($diferencia !== null) {
-                                        if ($diferencia < 0) {
-                                            $estadoRevision = 'Vencido';
-                                            $claseEstado = 'bg-danger';
-                                        } elseif ($diferencia <= DIAS_AVISO_REVISION) {
-                                            $estadoRevision = 'Por vencer';
-                                            $claseEstado = 'bg-warning text-dark';
-                                        } else {
-                                            $estadoRevision = 'Al corriente';
-                                            $claseEstado = 'bg-success';
-                                        }
-                                    }
-
-                                    $alerta = $alertasPorBotiquin[$numeroBotiquin]
-                                        ?? ['caducados' => 0, 'por_caducar' => 0];
-                            ?>
-
-                                <tr data-estado="<?php echo strtolower($estadoRevision); ?>">
-
-                                    <!-- FOLIO -->
-                                    <td>
-                                        <strong><?php echo htmlspecialchars($codigo); ?></strong>
-                                    </td>
-
-                                    <!-- ÁREA -->
-                                    <td><?php echo htmlspecialchars($botiquin['nombre_area']); ?></td>
-
-                                    <!-- ÚLTIMA REVISIÓN -->
-                                    <td><?php echo formatoFecha($botiquin['fecha_ultima_revision']); ?></td>
-
-                                    <!-- PRÓXIMA REVISIÓN -->
-                                    <td><?php echo formatoFecha($botiquin['fecha_proxima_revision']); ?></td>
-
-                                    <!-- ESTADO -->
-                                    <td>
-                                        <span class="badge <?php echo $claseEstado; ?>">
-                                            <?php echo htmlspecialchars($estadoRevision); ?>
-                                        </span>
-                                    </td>
-
-                                    <!-- MEDICAMENTOS -->
-                                    <td>
-                                        <?php if ($alerta['caducados'] > 0): ?>
-                                            <span class="badge bg-danger">
-                                                <?php echo $alerta['caducados']; ?> caducado(s)
-                                            </span>
-                                        <?php endif; ?>
-
-                                        <?php if ($alerta['por_caducar'] > 0): ?>
-                                            <span class="badge bg-warning text-dark">
-                                                <?php echo $alerta['por_caducar']; ?> por caducar
-                                            </span>
-                                        <?php endif; ?>
-
-                                        <?php if ($alerta['caducados'] === 0 && $alerta['por_caducar'] === 0): ?>
-                                            <span class="text-muted">Sin alertas</span>
-                                        <?php endif; ?>
-                                    </td>
-
-                                    <!-- ACCIONES (VER + QR) -->
-                                    <td>
-
-                                        <div class="d-flex gap-1">
-
-                                            <a
-                                                class="btn btn-outline-primary btn-sm"
-                                                title="Ver botiquín"
-                                                href="<?php echo htmlspecialchars($rutaActual); ?>?botiquin=<?php echo $numeroBotiquin; ?>"
-                                            >
-                                                <i class="bi bi-eye me-1"></i>
-                                                Ver
-                                            </a>
-
-                                            <button
-                                                type="button"
-                                                class="btn btn-outline-dark btn-sm"
-                                                onclick="mostrarQR(<?php echo $numeroBotiquin; ?>)"
-                                            >
-                                                <i class="bi bi-qr-code me-1"></i>
-                                                QR
-                                            </button>
-
-                                        </div>
-
-                                    </td>
-
-                                </tr>
-
-                            <?php
-                                endwhile;
-                            endif;
-                            ?>
-
-                            <!-- SIN REGISTROS -->
-                            <?php if (!$hayBotiquines): ?>
-
-                                <tr data-estado="">
-                                    <td colspan="7" class="text-center text-muted">
-                                        No hay botiquines registrados en el Segundo Nivel.
-                                    </td>
-                                </tr>
-
-                            <?php endif; ?>
-
-                            </tbody>
-
-                        </table>
-
-                    </div>
-
-                </div>
-
-            </div>
-
+    <div class="caja">
+      <div class="caja-cabecera">
+        <h5><i class="fas fa-list-ul"></i>Botiquines del <?= $e($NIVEL) ?></h5>
+      </div>
+      <div class="p-3">
+        <div class="row g-2 mb-3">
+          <div class="col-md-7">
+            <input type="text" class="form-control form-control-lg" id="buscador" placeholder="Buscar por folio...">
+          </div>
+          <div class="col-md-4">
+            <select class="form-select form-select-lg" id="filtroEstado">
+              <option value="">Todos los estados</option>
+              <option>Al corriente</option><option>Por vencer</option><option>Vencido</option><option>Sin fecha</option>
+            </select>
+          </div>
         </div>
 
+        <div class="table-responsive">
+          <table class="table tabla mb-0">
+            <thead>
+              <tr><th>ID</th><th>Tipo</th><th>Área</th><th>Próx. revisión</th><th>Estado</th><th>Acciones</th></tr>
+            </thead>
+            <tbody id="cuerpoTabla">
+              <?php foreach ($botiquines as $a): $folio = folioBot($a['id_botiquin']); ?>
+                <tr data-estado="<?= $e($a['estado_revision']) ?>" data-texto="<?= $e(mb_strtolower($folio . ' ' . $a['id_botiquin'])) ?>">
+                  <td class="folio"><?= $e($folio) ?></td>
+                  <td><?= $e($a['tipo_botiquin']) ?></td>
+                  <td><?= $e($a['nombre_area']) ?></td>
+                  <td><?= $a['fecha_proxima_revision'] ? date('d M Y', strtotime($a['fecha_proxima_revision'])) : '—' ?></td>
+                  <td><span class="estado <?= $claseEstado[$a['estado_revision']] ?>"><?= $e($a['estado_revision']) ?></span></td>
+                  <td class="text-nowrap">
+                    <a class="btn btn-accion" href="<?= $e($PAGINA) ?>?ver=<?= (int)$a['id_botiquin'] ?>"><i class="fas fa-eye me-1"></i> Ver</a>
+                    <a class="btn btn-accion gris" href="<?= $e($PAGINA) ?>?editar=<?= (int)$a['id_botiquin'] ?>"><i class="fas fa-pen me-1"></i> Editar</a>
+                    <button class="btn btn-accion" onclick="verQR(<?= (int)$a['id_botiquin'] ?>, '<?= $e($folio) ?>')"><i class="fas fa-qrcode me-1"></i> QR</button>
+                    <form method="post" class="d-inline" onsubmit="return confirm('¿Eliminar el botiquín <?= $e($folio) ?><?= $a['num_insumos'] > 0 ? ' y sus ' . (int)$a['num_insumos'] . ' insumos' : '' ?>? Esta acción no se puede deshacer.');">
+                      <input type="hidden" name="token" value="<?= $TOKEN ?>">
+                      <input type="hidden" name="accion" value="eliminar">
+                      <input type="hidden" name="id_botiquin" value="<?= (int)$a['id_botiquin'] ?>">
+                      <button class="btn btn-accion rojo"><i class="fas fa-trash me-1"></i> Eliminar</button>
+                    </form>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+          <p class="text-center my-3 sin-registros <?= $botiquines ? 'd-none' : '' ?>" id="sinResultados">
+            No hay botiquines registrados en el <?= $e($NIVEL) ?>.
+          </p>
+        </div>
+      </div>
     </div>
 
-<?php endif; ?>
+    <!-- ===== Modal: Agregar botiquín ===== -->
+    <div class="modal fade" id="modalAgregar" tabindex="-1">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <form class="modal-content" method="post" enctype="multipart/form-data">
+          <div class="modal-header">
+            <h5 class="modal-title"><i class="fas fa-kit-medical me-2"></i>Agregar botiquín · <?= $e($NIVEL) ?></h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <input type="hidden" name="token" value="<?= $TOKEN ?>">
+            <input type="hidden" name="accion" value="agregar">
+            <?= camposFormulario([], $areas, $e) ?>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-dark" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-agregar"><i class="fas fa-save"></i> Guardar</button>
+          </div>
+        </form>
+      </div>
+    </div>
 
-</div>
-
-
-<!-- MODAL DEL QR -->
-
-<div class="modal fade" id="modalQR" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+    <!-- ===== Modal: Código QR ===== -->
+    <div class="modal fade" id="modalQR" tabindex="-1">
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 420px;">
         <div class="modal-content">
-
-            <div class="modal-header">
-                <h5 class="modal-title" id="tituloQR">QR Botiquín</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-
-            <div class="modal-body text-center">
-                <div id="codigoQR" class="qr-container"></div>
-
-                <p class="text-muted mt-3 mb-0">
-                    Escanea este código para consultar la información del botiquín.
-                </p>
-            </div>
-
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
-                    Cerrar
-                </button>
-            </div>
-
+          <div class="modal-header">
+            <h5 class="modal-title"><i class="fas fa-qrcode me-2"></i>Código QR del botiquín</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body text-center">
+            <div class="fw-bold mb-2" id="qrTitulo"></div>
+            <div id="codigoQR"></div>
+            <p class="text-muted mt-3 mb-0">Escanea este código para consultar la información del botiquín.</p>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-secondary fw-bold px-3" data-bs-dismiss="modal">Cerrar</button>
+          </div>
         </div>
+      </div>
     </div>
-</div>
+<?php endif; ?>
+  </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<?php if ($vista === 'lista'): ?>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
 
-<!-- LIBRERÍAS -->
-
-<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-
-
-<script>
-/* ==========================================================
-   CONFIGURACIÓN DEL SERVIDOR
-   ========================================================== */
-
-// Usa la IPv4 actual de la computadora donde está XAMPP
-// (córrelo con "ipconfig" en CMD si el router la cambió).
-const IP_SERVIDOR = '192.168.1.65';
-
-
-/* ==========================================================
-   GENERAR LA URL DEL BOTIQUÍN
-   ========================================================== */
-
-function generarUrlBotiquin(numero) {
-
-    let host = window.location.hostname;
-
-    if (host === 'localhost' || host === '127.0.0.1') {
-        host = IP_SERVIDOR;
+    // ---------- Buscador y filtro ----------
+    const HAY_REGISTROS = <?= $botiquines ? 'true' : 'false' ?>;
+    function filtrar() {
+      const texto = $('buscador').value.toLowerCase().trim(), estado = $('filtroEstado').value;
+      let visibles = 0;
+      document.querySelectorAll('#cuerpoTabla tr').forEach(tr => {
+        const ok = (!texto || tr.dataset.texto.includes(texto)) && (!estado || tr.dataset.estado === estado);
+        tr.classList.toggle('d-none', !ok);
+        if (ok) visibles++;
+      });
+      $('sinResultados').classList.toggle('d-none', visibles > 0);
+      $('sinResultados').textContent = HAY_REGISTROS ? 'No hay botiquines que coincidan con la búsqueda.'
+                                                     : 'No hay botiquines registrados en el <?= $e($NIVEL) ?>.';
     }
+    $('buscador').addEventListener('input', filtrar);
+    $('filtroEstado').addEventListener('change', filtrar);
 
-    const protocolo = window.location.protocol;
-    const puerto = window.location.port
-        ? ':' + window.location.port
-        : '';
-
-    return protocolo + '//' + host + puerto +
-           window.location.pathname +
-           '?botiquin=' + encodeURIComponent(numero);
-}
-
-
-/* ==========================================================
-   CREAR QR (una sola función para el modal y el detalle)
-   ========================================================== */
-
-function crearQR(contenedor, url) {
-
-    contenedor.innerHTML = '';
-
-    new QRCode(contenedor, {
-        text: url,
-        width: 300,
-        height: 300,
-        colorDark: '#000000',
-        colorLight: '#ffffff',
-        correctLevel: QRCode.CorrectLevel.L
-    });
-}
-
-
-/* ==========================================================
-   MOSTRAR QR EN EL MODAL
-   ========================================================== */
-
-function mostrarQR(identificador) {
-
-    const numero = parseInt(identificador, 10);
-
-    if (!Number.isInteger(numero) || numero <= 0) {
-        alert('El identificador del botiquín no es válido.');
-        return;
+    // ---------- QR: abre la ficha del botiquín (?ver=ID) ----------
+    const modalQR = new bootstrap.Modal($('modalQR'));
+    function verQR(id, folio) {
+      const url = location.origin + location.pathname + '?ver=' + id;
+      $('qrTitulo').textContent = 'Botiquín: ' + folio;
+      $('codigoQR').innerHTML = '';
+      new QRCode($('codigoQR'), { text: url, width: 210, height: 210, correctLevel: QRCode.CorrectLevel.M });
+      modalQR.show();
     }
-
-    if (typeof QRCode === 'undefined') {
-        alert('No se pudo cargar la librería QR. Revisa tu conexión a Internet.');
-        return;
-    }
-
-    const contenedor = document.getElementById('codigoQR');
-    const titulo = document.getElementById('tituloQR');
-
-    if (!contenedor || !titulo) {
-        alert('No se encontró el espacio para mostrar el código QR.');
-        return;
-    }
-
-    const url = generarUrlBotiquin(numero);
-
-    // Para depurar: abre F12 > Consola y revisa que la URL lleve tu IP.
-    console.log('URL generada por QR:', url);
-
-    titulo.textContent = 'BOT-' + String(numero).padStart(3, '0');
-
-    crearQR(contenedor, url);
-
-    bootstrap.Modal.getOrCreateInstance(
-        document.getElementById('modalQR')
-    ).show();
-}
-
-
-/* ==========================================================
-   AGREGAR / EDITAR MEDICAMENTO
-   ========================================================== */
-
-function abrirModalMedicamento(boton) {
-
-    const modalEl = document.getElementById('modalMedicamento');
-
-    if (!modalEl) return;
-
-    const esEdicion = Boolean(boton);
-
-    document.getElementById('medTitulo').textContent =
-        esEdicion ? 'Editar medicamento' : 'Agregar medicamento';
-
-    document.getElementById('medId').value =
-        esEdicion ? boton.dataset.id : '0';
-
-    document.getElementById('medNombre').value =
-        esEdicion ? boton.dataset.nombre : '';
-
-    document.getElementById('medPresentacion').value =
-        esEdicion ? boton.dataset.presentacion : '';
-
-    document.getElementById('medCantidad').value =
-        esEdicion ? boton.dataset.cantidad : '';
-
-    document.getElementById('medMinima').value =
-        esEdicion ? boton.dataset.minima : '';
-
-    document.getElementById('medCaducidad').value =
-        esEdicion ? boton.dataset.caducidad : '';
-
-    document.getElementById('medEstado').value =
-        esEdicion ? boton.dataset.estado : 'Vigente';
-
-    bootstrap.Modal.getOrCreateInstance(modalEl).show();
-}
-
-
-/* ==========================================================
-   ELIMINAR MEDICAMENTO
-   ========================================================== */
-
-function abrirModalEliminar(boton) {
-
-    const modalEl = document.getElementById('modalEliminar');
-
-    if (!modalEl) return;
-
-    document.getElementById('elimId').value = boton.dataset.id;
-    document.getElementById('elimNombre').textContent =
-        boton.dataset.nombre;
-
-    bootstrap.Modal.getOrCreateInstance(modalEl).show();
-}
-
-
-/* ==========================================================
-   CONFIRMAR REVISIÓN
-   ========================================================== */
-
-function confirmarRevision(caducados) {
-
-    let texto =
-        '¿Confirmas que ya revisaste este botiquín?\n' +
-        'La próxima revisión quedará a 14 días.';
-
-    if (caducados > 0) {
-        texto =
-            'Todavía hay ' + caducados +
-            ' medicamento(s) caducado(s).\n\n' + texto;
-    }
-
-    return confirm(texto);
-}
-
-
-/* ==========================================================
-   BUSCADOR Y FILTRO
-   ========================================================== */
-
-function filtrarBotiquines() {
-
-    const buscador = document.getElementById('buscadorBotiquines');
-    const filtroEstado = document.getElementById('filtroEstado');
-
-    if (!buscador || !filtroEstado) return;
-
-    const texto = buscador.value.toLowerCase();
-    const filtro = filtroEstado.value.toLowerCase();
-
-    document.querySelectorAll('#tablaBotiquines tbody tr')
-        .forEach(function (fila) {
-
-            const contenido = fila.textContent.toLowerCase();
-            const estado = fila.dataset.estado || '';
-
-            const coincideTexto = contenido.includes(texto);
-            const coincideEstado = filtro === '' || estado === filtro;
-
-            fila.style.display =
-                coincideTexto && coincideEstado ? '' : 'none';
-        });
-}
-
-
-/* ==========================================================
-   INICIALIZAR EVENTOS Y QR DEL DETALLE
-   ========================================================== */
-
-document.addEventListener('DOMContentLoaded', function () {
-
-    document.getElementById('buscadorBotiquines')
-        ?.addEventListener('input', filtrarBotiquines);
-
-    document.getElementById('filtroEstado')
-        ?.addEventListener('change', filtrarBotiquines);
-
-    // Si existe qrDetalle, estamos viendo el detalle del botiquín.
-    const contenedorDetalle = document.getElementById('qrDetalle');
-
-    if (contenedorDetalle) {
-
-        if (typeof QRCode === 'undefined') {
-            contenedorDetalle.textContent =
-                'No se pudo cargar la librería QR.';
-            return;
-        }
-
-        const parametros = new URLSearchParams(window.location.search);
-        const numero = parseInt(parametros.get('botiquin'), 10);
-
-        if (Number.isInteger(numero) && numero > 0) {
-            crearQR(contenedorDetalle, generarUrlBotiquin(numero));
-        }
-    }
-});
-</script>
-
+  </script>
+<?php endif; ?>
 </body>
 </html>

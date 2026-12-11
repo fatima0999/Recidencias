@@ -13,7 +13,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 $NIVEL = 'Primer Nivel';
-$IMAGEN_CROQUIS = 'primer.png';
+$IMAGEN_CROQUIS = 'planta.png';
 
 $conexion = (new Conexion())->conectar();
 

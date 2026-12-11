@@ -13,7 +13,7 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 $NIVEL = 'Primer Nivel';
-$IMAGEN_CROQUIS = 'primer.png';  // croquis (en esta carpeta). sotano_base.png = sin iconos
+$IMAGEN_CROQUIS = 'tres.jpeg';  // croquis (en esta carpeta). sotano_base.png = sin iconos
 
 $conexion = (new Conexion())->conectar();
 

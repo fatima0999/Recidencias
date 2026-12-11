@@ -270,7 +270,7 @@ $archivo_pdf = $archivo_pdf ?? 'ARCHIVO';
                         </div>
                         <h5 class="card-title mt-2 mb-1">Extintores</h5>
                         <p class="card-text small mb-1 texto-suave">Gestión de extintores</p>
-                        <a href="#" class="btn btn-sm btn-ver-mas">Ver más</a>
+                        <a href="seguimientotercernivel/extintores.php" class="btn btn-sm btn-ver-mas">Ver más</a>
                     </div>
                 </div>
             </div>
@@ -291,7 +291,7 @@ $archivo_pdf = $archivo_pdf ?? 'ARCHIVO';
                         </div>
                         <h5 class="card-title mt-2 mb-1">Botiquines</h5>
                         <p class="card-text small mb-1 texto-suave">Gestión de botiquines</p>
-                        <a href="#" class="btn btn-sm btn-ver-mas">Ver más</a>
+                        <a href="seguimientotercernivel/botiquines.php" class="btn btn-sm btn-ver-mas">Ver más</a>
                     </div>
                 </div>
             </div>
@@ -309,7 +309,7 @@ $archivo_pdf = $archivo_pdf ?? 'ARCHIVO';
                         </div>
                         <h5 class="card-title mt-2 mb-1">Luces de emergencia</h5>
                         <p class="card-text small mb-1 texto-suave">Gestión de luces</p>
-                        <a href="#" class="btn btn-sm btn-ver-mas">Ver más</a>
+                        <a href="seguimientotercernivel/luces.php" class="btn btn-sm btn-ver-mas">Ver más</a>
                     </div>
                 </div>
             </div>
@@ -330,7 +330,7 @@ $archivo_pdf = $archivo_pdf ?? 'ARCHIVO';
                         </div>
                         <h5 class="card-title mt-2 mb-1">Sensores de Humo</h5>
                         <p class="card-text small mb-1 texto-suave">Gestión de sensores</p>
-                        <a href="#" class="btn btn-sm btn-ver-mas">Ver más</a>
+                        <a href="seguimientotercernivel/sensores.php" class="btn btn-sm btn-ver-mas">Ver más</a>
                     </div>
                 </div>
             </div>
@@ -351,7 +351,7 @@ $archivo_pdf = $archivo_pdf ?? 'ARCHIVO';
                         </div>
                         <h5 class="card-title mt-2 mb-1">Punto de reunión</h5>
                         <p class="card-text small mb-1 texto-suave">Gestión de puntos</p>
-                        <a href="#" class="btn btn-sm btn-ver-mas">Ver más</a>
+                        <a href="seguimientotercernivel/puntos.php" class="btn btn-sm btn-ver-mas">Ver más</a>
                     </div>
                 </div>
             </div>
@@ -372,7 +372,7 @@ $archivo_pdf = $archivo_pdf ?? 'ARCHIVO';
                         </div>
                         <h5 class="card-title mt-2 mb-1">Documentos</h5>
                         <p class="card-text small mb-1 texto-suave">Gestión de documentos</p>
-                        <a href="#" class="btn btn-sm btn-ver-mas">Ver más</a>
+                        <a href="seguimientotercernivel/documentos.php" class="btn btn-sm btn-ver-mas">Ver más</a>
                     </div>
                 </div>
             </div>
@@ -386,7 +386,7 @@ $archivo_pdf = $archivo_pdf ?? 'ARCHIVO';
                         </div>
                         <h5 class="card-title mt-2 mb-1">Rutas de evacuación</h5>
                         <p class="card-text small mb-1 texto-suave">Gestión de rutas</p>
-                        <a href="#" class="btn btn-sm btn-ver-mas">Ver más</a>
+                        <a href="seguimientotercernivel/rutas.php" class="btn btn-sm btn-ver-mas">Ver más</a>
                     </div>
                 </div>
             </div>
@@ -407,7 +407,7 @@ $archivo_pdf = $archivo_pdf ?? 'ARCHIVO';
                         </div>
                         <h5 class="card-title mt-2 mb-1">Señalizaciones</h5>
                         <p class="card-text small mb-1 texto-suave">Gestión de señalizaciones</p>
-                        <a href="#" class="btn btn-sm btn-ver-mas">Ver más</a>
+                        <a href="seguimientotercernivel/senalizaciones.php" class="btn btn-sm btn-ver-mas">Ver más</a>
                     </div>
                 </div>
             </div>
@@ -422,7 +422,7 @@ $archivo_pdf = $archivo_pdf ?? 'ARCHIVO';
                         </div>
                         <h5 class="card-title mt-2 mb-1">Hidrantes</h5>
                         <p class="card-text small mb-1 texto-suave">Gestión de hidrantes</p>
-                        <a href="#" class="btn btn-sm btn-ver-mas">Ver más</a>
+                        <a href="seguimientotercernivel/hidratantes.php" class="btn btn-sm btn-ver-mas">Ver más</a>
                     </div>
                 </div>
             </div>
@@ -439,7 +439,7 @@ $archivo_pdf = $archivo_pdf ?? 'ARCHIVO';
                         </div>
                         <h5 class="card-title mt-2 mb-1">Alarmas</h5>
                         <p class="card-text small mb-1 texto-suave">Gestión de alarmas</p>
-                        <a href="#" class="btn btn-sm btn-ver-mas">Ver más</a>
+                        <a href="seguimientotercernivel/alarmas.php" class="btn btn-sm btn-ver-mas">Ver más</a>
                     </div>
                 </div>
             </div>

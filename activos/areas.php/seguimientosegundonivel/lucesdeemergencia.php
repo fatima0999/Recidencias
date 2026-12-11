@@ -1,614 +1,604 @@
 <?php
-/* ==========================================================
-   SIPV - LUCES DE EMERGENCIA DEL SEGUNDO NIVEL
-   ========================================================== */
+// =========================================================
+// SIPV - Luces de emergencia de Segundo Nivel
+// Un solo archivo con tres vistas:
+//   luces.php              -> lista (agregar, QR, eliminar)
+//   luces.php?ver=ID       -> ficha de la luz (también la abre el QR)
+//   luces.php?editar=ID    -> formulario para editar la luz
+// =========================================================
+session_start();
 
-/* CONEXIÓN */
-require_once __DIR__ . '/../../../clases/conexion.php';
+$NIVEL = 'Segundo Nivel';  // piso que muestra esta página
+$DIAS_POR_VENCER = 30;     // margen de anticipación para "Por vencer"
 
-$conexionClase = new Conexion();
-$conexion = $conexionClase->conectar();
+// ---------- Busca la carpeta "recidencias" (donde está clases/conexion.php) ----------
+// Así el archivo funciona aunque lo pongas en otra carpeta.
+$dir = __DIR__; $RAIZ = '';
+for ($i = 0; $i < 6 && !file_exists($dir . '/clases/conexion.php'); $i++) {
+    $dir = dirname($dir); $RAIZ .= '../';
+}
+require_once $dir . '/clases/conexion.php';
 
-/* ==========================================================
-   MÉTRICAS DE LUCES DE EMERGENCIA DEL SEGUNDO NIVEL
-   ========================================================== */
+/* TEMPORAL: revisión de sesión desactivada (actívala antes de entregar)
+if (empty($_SESSION['id_usuario'])) { header('Location: ' . $RAIZ . 'index.php'); exit; }
+*/
+$cn = (new Conexion())->conectar();
+$PAGINA = strtok($_SERVER['REQUEST_URI'], '?');
 
-$sqlConteos = "
-    SELECT
-        COUNT(*) AS total,
+// Token para que los formularios solo se envíen desde esta página
+if (empty($_SESSION['token_luces'])) $_SESSION['token_luces'] = bin2hex(random_bytes(16));
+$TOKEN = $_SESSION['token_luces'];
 
-        COUNT(*) FILTER (
-            WHERE fecha_proxima_revision > CURRENT_DATE + INTERVAL '30 days'
-        ) AS al_corriente,
+$e = fn($t) => htmlspecialchars($t ?? '', ENT_QUOTES, 'UTF-8');
+$claseEstado = ['Al corriente' => 'corriente', 'Por vencer' => 'porvencer', 'Vencido' => 'vencido', 'Sin fecha' => 'sinfecha'];
 
-        COUNT(*) FILTER (
-            WHERE fecha_proxima_revision BETWEEN CURRENT_DATE
-              AND CURRENT_DATE + INTERVAL '30 days'
-        ) AS por_vencer,
+// Estado calculado con la próxima revisión
+$SQL_ESTADO = "
+    CASE
+        WHEN x.fecha_proxima_revision IS NULL THEN 'Sin fecha'
+        WHEN x.fecha_proxima_revision < CURRENT_DATE THEN 'Vencido'
+        WHEN x.fecha_proxima_revision <= CURRENT_DATE + $DIAS_POR_VENCER THEN 'Por vencer'
+        ELSE 'Al corriente'
+    END";
+// La tabla no tiene folio: se muestra como LUZ-005 a partir del id
+function folioLuz($id) { return 'LUZ-' . str_pad((int)$id, 3, '0', STR_PAD_LEFT); }
 
-        COUNT(*) FILTER (
-            WHERE fecha_proxima_revision < CURRENT_DATE
-        ) AS vencidos
+// Áreas de este piso (para el formulario y para validar)
+$resAreas = pg_query_params($cn,
+    "SELECT id_area, nombre_area FROM tb_areas WHERE nivel = $1 AND activo IS NOT FALSE ORDER BY nombre_area",
+    [$NIVEL]);
+$areas = $resAreas ? (pg_fetch_all($resAreas) ?: []) : [];
+$idsAreas = array_column($areas, 'id_area');
 
-    FROM public.tb_luces_emergencia l
-    INNER JOIN public.tb_areas a
-        ON l.id_area = a.id_area
-
-    WHERE a.nivel = 'Segundo Nivel'
-";
-
-$resultadoConteos = pg_query($conexion, $sqlConteos);
-
-if ($resultadoConteos === false) {
-    die('Error al consultar las métricas de luces de emergencia. Verifica tb_luces_emergencia y la conexión.');
+// Trae una luz de este piso (o null)
+function obtenerLuz($cn, $id, $NIVEL, $SQL_ESTADO) {
+    $r = pg_query_params($cn, "
+        SELECT x.*, a.nombre_area, a.nivel, $SQL_ESTADO AS estado_revision
+        FROM tb_luces_emergencia x JOIN tb_areas a ON a.id_area = x.id_area
+        WHERE x.id_luz = $1 AND a.nivel = $2", [(int)$id, $NIVEL]);
+    return $r ? (pg_fetch_assoc($r) ?: null) : null;
 }
 
-$conteos = pg_fetch_assoc($resultadoConteos);
-
-$total_luces  = (int) ($conteos['total'] ?? 0);
-$al_corriente = (int) ($conteos['al_corriente'] ?? 0);
-$por_vencer   = (int) ($conteos['por_vencer'] ?? 0);
-$vencidos     = (int) ($conteos['vencidos'] ?? 0);
-
-$cumplimiento = $total_luces > 0
-    ? round(($al_corriente / $total_luces) * 100)
-    : 0;
-
-/* ==========================================================
-   LISTADO DE LUCES DE EMERGENCIA DEL SEGUNDO NIVEL
-   ========================================================== */
-
-$sqlLuces = "
-    SELECT
-        l.id_luz,
-        l.tipo_iluminacion,
-        l.marca,
-        l.modelo,
-        l.duracion_bateria,
-        l.estado_fisico,
-        l.fecha_instalacion,
-        l.fecha_ultima_revision,
-        l.fecha_proxima_revision,
-        l.evidencia_foto,
-        l.observaciones,
-        a.nombre_area
-
-    FROM public.tb_luces_emergencia l
-
-    INNER JOIN public.tb_areas a
-        ON l.id_area = a.id_area
-
-    WHERE a.nivel = 'Segundo Nivel'
-
-    ORDER BY l.id_luz ASC
-";
-
-$resultadoLuces = pg_query($conexion, $sqlLuces);
-
-if ($resultadoLuces === false) {
-    die('Error al consultar las luces de emergencia. Verifica las columnas de tb_luces_emergencia y tb_areas.');
-}
-
-$listaLuces = [];
-
-$hoy = date('Y-m-d');
-$limite = date('Y-m-d', strtotime('+30 days'));
-
-while ($fila = pg_fetch_assoc($resultadoLuces)) {
-
-    $fecha = $fila['fecha_proxima_revision'];
-
-    if (empty($fecha)) {
-
-        $estadoSeguimiento = 'Sin fecha';
-        $fechaFormateada = '—';
-
-    } else {
-
-        $fecha = substr($fecha, 0, 10);
-        $fechaFormateada = date('d/m/Y', strtotime($fecha));
-
-        if ($fecha < $hoy) {
-            $estadoSeguimiento = 'Vencido';
-        } elseif ($fecha <= $limite) {
-            $estadoSeguimiento = 'Por vencer';
+// Lee y valida los datos del formulario (agregar y editar)
+function leerFormulario($cn, $idsAreas, $dir) {
+    $f = fn($k) => trim($_POST[$k] ?? '') === '' ? null : trim($_POST[$k]);
+    $d = [
+        'id_area' => $f('id_area'), 'tipo_iluminacion' => $f('tipo_iluminacion'),
+        'marca' => $f('marca'), 'modelo' => $f('modelo'),
+        'estado_fisico' => $f('estado_fisico') ?? 'Bueno', 'duracion_bateria' => $f('duracion_bateria'),
+        'fecha_instalacion' => $f('fecha_instalacion'),
+        'fecha_ultima_revision' => $f('fecha_ultima_revision'), 'fecha_proxima_revision' => $f('fecha_proxima_revision'),
+        'observaciones' => $f('observaciones'),
+    ];
+    $err = [];
+    if (!in_array($d['id_area'], $idsAreas, true)) $err[] = 'elige un área de este piso';
+    if (!in_array($d['estado_fisico'], ['Bueno', 'Regular', 'Malo'], true)) $err[] = 'el estado físico no es válido';
+    if ($d['fecha_ultima_revision'] && $d['fecha_proxima_revision'] && $d['fecha_proxima_revision'] <= $d['fecha_ultima_revision'])
+        $err[] = 'la próxima revisión debe ser después de la última';
+    // Foto de evidencia (opcional): solo imágenes de hasta 5 MB
+    if (!$err && !empty($_FILES['evidencia_foto']['name'])) {
+        $arch = $_FILES['evidencia_foto'];
+        $ext = strtolower(pathinfo($arch['name'], PATHINFO_EXTENSION));
+        $esImagen = $arch['error'] === UPLOAD_ERR_OK && @getimagesize($arch['tmp_name']) !== false;
+        if (!$esImagen || !in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) || $arch['size'] > 5 * 1024 * 1024) {
+            $err[] = 'la evidencia debe ser una imagen JPG, PNG o WEBP de máximo 5 MB';
         } else {
-            $estadoSeguimiento = 'Al corriente';
+            if (!is_dir($dir . '/archivos')) mkdir($dir . '/archivos', 0775, true);
+            $nombre = 'luz_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+            if (move_uploaded_file($arch['tmp_name'], $dir . '/archivos/' . $nombre)) $d['evidencia_foto'] = 'archivos/' . $nombre;
+            else $err[] = 'no se pudo guardar la foto';
         }
     }
+    return [$d, $err];
+}
 
-    $fila['estado_seguimiento'] = $estadoSeguimiento;
-    $fila['fecha_formateada'] = $fechaFormateada;
+// ---------- Acciones (POST) ----------
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $accion = $_POST['accion'] ?? '';
+    $id = (int)($_POST['id_luz'] ?? 0);
+    $destino = $PAGINA;
+    $msg = ['tipo' => 'danger', 'texto' => 'No se pudo completar la acción.'];
 
-    $listaLuces[] = $fila;
+    if (!hash_equals($TOKEN, $_POST['token'] ?? '')) {
+        $msg['texto'] = 'La sesión expiró, intenta de nuevo.';
+
+    } elseif ($accion === 'agregar') {
+        [$d, $err] = leerFormulario($cn, $idsAreas, $dir);
+        if ($err) {
+            $msg['texto'] = 'Revisa: ' . implode(', ', $err) . '.';
+        } else {
+            $cols = array_keys($d);
+            $ok = pg_query_params($cn,
+                'INSERT INTO tb_luces_emergencia (' . implode(', ', $cols) . ') VALUES (' .
+                implode(', ', array_map(fn($n) => '$' . $n, range(1, count($cols)))) . ') RETURNING id_luz', array_values($d));
+            $msg = $ok ? ['tipo' => 'success', 'texto' => 'Luz ' . folioLuz(pg_fetch_result($ok, 0, 0)) . ' registrada correctamente.']
+                       : ['tipo' => 'danger',  'texto' => 'Error al guardar: ' . pg_last_error($cn)];
+        }
+
+    } elseif ($accion === 'actualizar' && obtenerLuz($cn, $id, $NIVEL, $SQL_ESTADO)) {
+        [$d, $err] = leerFormulario($cn, $idsAreas, $dir);
+        if ($err) {
+            $msg['texto'] = 'Revisa: ' . implode(', ', $err) . '.';
+            $destino = "$PAGINA?editar=$id";
+        } else {
+            $sets = []; $vals = [];
+            foreach ($d as $col => $val) { $vals[] = $val; $sets[] = "$col = $" . count($vals); }
+            $vals[] = $id;
+            $ok = pg_query_params($cn,
+                'UPDATE tb_luces_emergencia SET ' . implode(', ', $sets) . ', updated_at = CURRENT_TIMESTAMP WHERE id_luz = $' . count($vals),
+                $vals);
+            $msg = $ok ? ['tipo' => 'success', 'texto' => 'Luz de emergencia actualizada correctamente.']
+                       : ['tipo' => 'danger',  'texto' => 'Error al actualizar: ' . pg_last_error($cn)];
+            $destino = $ok ? "$PAGINA?ver=$id" : "$PAGINA?editar=$id";
+        }
+
+    } elseif ($accion === 'eliminar') {
+        // Solo borra luces que pertenecen a un área de este piso
+        $ok = pg_query_params($cn,
+            "DELETE FROM tb_luces_emergencia x USING tb_areas a
+              WHERE x.id_area = a.id_area AND a.nivel = $2 AND x.id_luz = $1", [$id, $NIVEL]);
+        $msg = ($ok && pg_affected_rows($ok) === 1)
+            ? ['tipo' => 'success', 'texto' => 'Luz ' . folioLuz($id) . ' eliminada.']
+            : ['tipo' => 'danger',  'texto' => 'No se pudo eliminar la luz: ' . pg_last_error($cn)];
+    }
+
+    $_SESSION['msg_luces'] = $msg;
+    header('Location: ' . $destino);   // evita reenviar el formulario al recargar
+    exit;
+}
+$msg = $_SESSION['msg_luces'] ?? null;
+unset($_SESSION['msg_luces']);
+
+// ---------- ¿Qué vista se muestra? ----------
+$vista = 'lista';
+if (isset($_GET['ver']) || isset($_GET['editar'])) {
+    $vista = isset($_GET['ver']) ? 'ver' : 'editar';
+    $x = obtenerLuz($cn, $_GET['ver'] ?? $_GET['editar'], $NIVEL, $SQL_ESTADO);
+}
+
+if ($vista === 'lista') {
+    $res = pg_query_params($cn, "
+        SELECT x.id_luz, x.tipo_iluminacion, x.fecha_proxima_revision, a.nombre_area,
+               $SQL_ESTADO AS estado_revision
+        FROM tb_luces_emergencia x JOIN tb_areas a ON a.id_area = x.id_area
+        WHERE a.nivel = $1
+        ORDER BY x.fecha_proxima_revision ASC NULLS LAST, x.id_luz", [$NIVEL]);
+    $luces = $res ? (pg_fetch_all($res) ?: []) : [];
+    $cuenta = ['Al corriente' => 0, 'Por vencer' => 0, 'Vencido' => 0, 'Sin fecha' => 0];
+    foreach ($luces as $a) $cuenta[$a['estado_revision']]++;
+    $cumplimiento = $luces ? round($cuenta['Al corriente'] * 100 / count($luces)) : 0;
+}
+
+// Campos del formulario (se usan en Agregar y en Editar)
+function camposFormulario($x, $areas, $e) {
+    $v = fn($k) => $e($x[$k] ?? '');
+    $sel = fn($k, $val) => (string)($x[$k] ?? '') === (string)$val ? 'selected' : '';
+    ob_start(); ?>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label">Tipo de iluminación</label>
+        <input type="text" name="tipo_iluminacion" class="form-control" list="tiposLuz" maxlength="50" value="<?= $v('tipo_iluminacion') ?>">
+        <datalist id="tiposLuz"><option value="LED"><option value="Fluorescente"><option value="Halógena"></datalist>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Área *</label>
+        <select name="id_area" class="form-select" required>
+          <option value="">Selecciona un área</option>
+          <?php foreach ($areas as $ar): ?>
+            <option value="<?= (int)$ar['id_area'] ?>" <?= $sel('id_area', $ar['id_area']) ?>><?= $e($ar['nombre_area']) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Marca</label>
+        <input type="text" name="marca" class="form-control" maxlength="50" value="<?= $v('marca') ?>">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Modelo</label>
+        <input type="text" name="modelo" class="form-control" maxlength="50" value="<?= $v('modelo') ?>">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Duración de batería</label>
+        <input type="text" name="duracion_bateria" class="form-control" maxlength="30" placeholder="Ej. 90 minutos" value="<?= $v('duracion_bateria') ?>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Estado físico</label>
+        <select name="estado_fisico" class="form-select">
+          <?php foreach (['Bueno', 'Regular', 'Malo'] as $op): ?>
+            <option <?= $sel('estado_fisico', $op) ?>><?= $op ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Fecha de instalación</label>
+        <input type="date" name="fecha_instalacion" class="form-control" value="<?= $v('fecha_instalacion') ?>">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Última revisión</label>
+        <input type="date" name="fecha_ultima_revision" class="form-control" value="<?= $v('fecha_ultima_revision') ?>">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Próxima revisión</label>
+        <input type="date" name="fecha_proxima_revision" class="form-control" value="<?= $v('fecha_proxima_revision') ?>">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Foto de evidencia<?= !empty($x['evidencia_foto']) ? ' (deja vacío para conservar la actual)' : '' ?></label>
+        <input type="file" name="evidencia_foto" class="form-control" accept="image/jpeg,image/png,image/webp">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Observaciones</label>
+        <textarea name="observaciones" class="form-control" rows="2"><?= $v('observaciones') ?></textarea>
+      </div>
+    </div>
+    <?php return ob_get_clean();
 }
 ?>
-
 <!DOCTYPE html>
 <html lang="es">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SIPV | Luces de emergencia · <?= $e($NIVEL) ?></title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet">
+  <style>
+    :root { --rojo-audi: #bb0a21; }
+    body { background: #fff; color: #111; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body.fondo-gris { background: #f6f7f9; }
 
-    <title>Luces de Emergencia - Segundo Nivel | SIPV</title>
+    /* Barra superior */
+    .sipv-nav { background: #0b0b0d; min-height: 80px; border-bottom: 3px solid var(--rojo-audi); }
+    .btn-menu { background: #1f1f23; color: #fff; border: 1px solid #555; border-radius: 10px; font-size: 1.4rem; padding: .35rem .7rem; }
+    .btn-menu:hover { background: var(--rojo-audi); color: #fff; }
+    .nav-titulo { color: #fff; font-weight: 900; font-size: 1.6rem; letter-spacing: 1px; text-transform: uppercase; line-height: 1.1; }
+    .nav-subtitulo { color: #ddd; font-size: .95rem; }
 
-    <!-- Bootstrap 5 -->
-    <link
-        href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css"
-        rel="stylesheet"
-    >
+    /* Tarjetas de resumen */
+    .tarjeta { border: 1.5px solid #111; border-top: 6px solid #111; border-radius: 12px; padding: 1rem 1.3rem; height: 100%; background: #fff; }
+    .tarjeta span { font-weight: 600; font-size: .9rem; text-transform: uppercase; }
+    .tarjeta strong { display: block; font-size: 1.9rem; font-weight: 900; line-height: 1.2; }
 
-    <!-- Font Awesome -->
-    <link
-        rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css"
-    >
+    /* Título y botón Agregar */
+    .titulo-pagina { font-size: 1.6rem; font-weight: 900; letter-spacing: 2px; border-left: 5px solid var(--rojo-audi); padding-left: 14px; margin: 0; }
+    .btn-agregar { background: var(--rojo-audi); color: #fff; font-weight: 700; border-radius: 10px; padding: .55rem 1.2rem; font-size: 1.05rem; }
+    .btn-agregar:hover { background: #d40f28; color: #fff; }
 
-    <style>
-        body {
-            padding-top: 100px;
-            background-color: #f8f9fa;
-        }
+    /* Caja de la tabla */
+    .caja { border: 1.5px solid #111; border-radius: 12px; overflow: hidden; background: #fff; }
+    .caja-cabecera { padding: 1rem 1.3rem; border-bottom: 3px solid var(--rojo-audi); }
+    .caja-cabecera h5 { font-weight: 900; margin: 0; }
+    .caja-cabecera i { color: var(--rojo-audi); margin-right: .6rem; }
+    .tabla thead th { background: #f2f3f5; font-weight: 900; font-size: .85rem; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--rojo-audi); padding: 1rem; }
+    .tabla thead th:first-child { border-top-left-radius: 10px; } .tabla thead th:last-child { border-top-right-radius: 10px; }
+    .tabla td { padding: .9rem 1rem; vertical-align: middle; }
+    .tabla .folio { font-weight: 800; }
+    .sin-registros { color: #666; font-weight: 600; }
 
-        .contenedor-metricas {
-            padding-left: 20px;
-            padding-right: 20px;
-        }
+    .estado { font-weight: 700; padding: .3rem .8rem; border-radius: 6px; font-size: .85rem; white-space: nowrap; }
+    .estado.corriente { color: #146c43; background: #e8f5ee; }
+    .estado.porvencer { color: #8a6100; background: #fff3cd; }
+    .estado.vencido   { color: #b02a37; background: #fdeaec; }
+    .estado.sinfecha  { color: #555;    background: #f0f0f0; }
 
-        .tarjeta-metrica {
-            background: #fff;
-            border-radius: 8px;
-        }
+    .btn-accion { color: #111; border: 1.5px solid #111; font-weight: 700; padding: .3rem .8rem; border-radius: 8px; background: #fff; }
+    .btn-accion:hover { background: #111; color: #fff; }
+    .btn-accion.gris { color: #6c757d; border-color: #c8c8c8; }
+    .btn-accion.gris:hover { background: #6c757d; border-color: #6c757d; color: #fff; }
+    .btn-accion.rojo { color: var(--rojo-audi); border-color: var(--rojo-audi); }
+    .btn-accion.rojo:hover { background: var(--rojo-audi); color: #fff; }
 
-        #contenedorQR {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 20px;
-        }
+    /* Ficha (vista Ver) */
+    .ficha { max-width: 1050px; margin: 0 auto; }
+    .ficha .bloque { background: #fff; border: 1.5px solid #111; border-top: 4px solid #111; border-radius: 8px; margin-bottom: 1.5rem; }
+    .ficha .encabezado { text-align: center; padding: 1.5rem; }
+    .ficha .encabezado h1 { font-weight: 600; margin: 0; }
+    .ficha .encabezado .num { color: var(--rojo-audi); font-size: 2rem; font-weight: 800; line-height: 1.2; }
+    .ficha .bloque-titulo { background: #f4f4f4; padding: .9rem 1.1rem; border-bottom: 1px solid #111; font-weight: 700; font-size: 1.1rem; }
+    .ficha .dato { margin-bottom: 1.1rem; }
+    .ficha .dato b { display: block; font-size: 1.05rem; }
+    .ficha .dato span { color: #333; }
+    .ficha .foto { max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid #ccc; }
 
-        #contenedorQR img {
-            max-width: 250px;
-            height: auto;
-        }
+    .modal-header { background: #0b0b0d; color: #fff; border-bottom: 3px solid var(--rojo-audi); }
+    .modal-header .modal-title { font-weight: 800; }
+    .form-label { font-weight: 700; }
+    #codigoQR { display: inline-block; padding: 12px; background: #fff; border: 1px solid #ddd; border-radius: 10px; }
+    #codigoQR img, #codigoQR canvas { display: block; }
 
-        .folio-qr {
-            font-weight: bold;
-            font-size: 18px;
-            margin-bottom: 15px;
-        }
+    /* Menú lateral (negro, igual que el de los módulos del Sótano) */
+    .menu-sipv { --bs-offcanvas-width: 280px; background: #0b0b0d; color: #fff; border-right: 3px solid var(--rojo-audi); }
+    .menu-sipv .offcanvas-header { align-items: flex-start; padding: 1.2rem 1.1rem 1rem; border-bottom: 1px solid #2a2a2e; }
+    .menu-sipv .menu-logo { color: var(--rojo-audi); font-weight: 900; font-size: 2rem; letter-spacing: 3px; line-height: 1; }
+    .menu-sipv .menu-empresa { font-weight: 800; font-size: .9rem; letter-spacing: .5px; margin-top: .5rem; }
+    .menu-sipv .menu-sistema { color: #cfcfcf; font-size: .75rem; margin-top: .3rem; }
+    .menu-sipv .offcanvas-body { padding: 1rem .9rem; }
+    .menu-sipv .menu-seccion { color: #9a9aa0; font-size: .75rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; margin: .6rem .4rem .5rem; }
+    .menu-sipv .nav-link { color: #fff; font-weight: 600; font-size: 1.02rem; padding: .65rem .9rem; border-radius: 8px; margin-bottom: .3rem; }
+    .menu-sipv .nav-link i { color: var(--rojo-audi); width: 24px; margin-right: .6rem; text-align: center; }
+    .menu-sipv .nav-link:hover { background: #1f1f23; color: #fff; }
+    .menu-sipv .nav-link.activo { background: var(--rojo-audi); color: #fff; }
+    .menu-sipv .nav-link.activo i { color: #fff; }
 
-        .titulo-audi {
-            font-weight: 600;
-        }
-
-        @media (max-width: 768px) {
-            body {
-                padding-top: 90px;
-            }
-
-            .contenedor-metricas {
-                padding-left: 12px;
-                padding-right: 12px;
-            }
-        }
-    </style>
+    /* Al imprimir no salen la barra ni los botones */
+    @media print {
+      .no-imprimir { display: none !important; }
+    }
+  </style>
 </head>
+<body class="<?= $vista === 'lista' ? '' : 'fondo-gris' ?>">
 
-<body>
-
-<!-- =====================================================
-     BARRA DE NAVEGACIÓN
-     ===================================================== -->
-
-<nav class="navbar navbar-light bg-light shadow-sm fixed-top">
-    <div class="container-fluid">
-
-        <div class="border-start border-4 border-primary ps-3">
-            <h6 class="mb-0 titulo-audi">
-                Luces de emergencia - Segundo Nivel
-            </h6>
-            <small class="text-muted">SIPV | Seguimiento de activos</small>
-        </div>
-
-        <div class="ms-auto">
-            <a
-                href="../../areas.php/segundoNivel.php"
-                class="btn btn-outline-danger"
-            >
-                <i class="fas fa-arrow-left me-1"></i>
-                Volver
-            </a>
-        </div>
-
+  <!-- ===== Barra superior ===== -->
+  <nav class="sipv-nav d-flex align-items-center px-3 no-imprimir">
+    <button class="btn btn-menu me-3" type="button" data-bs-toggle="offcanvas" data-bs-target="#menuLateral">
+      <i class="fas fa-bars"></i>
+    </button>
+    <div class="border-start border-secondary ps-3">
+      <div class="nav-titulo"><?= $e($NIVEL) ?></div>
+      <div class="nav-subtitulo">Luces de emergencia</div>
     </div>
-</nav>
+  </nav>
 
-<!-- =====================================================
-     MÉTRICAS
-     ===================================================== -->
+  <!-- ===== Menú lateral ===== -->
+  <div class="offcanvas offcanvas-start menu-sipv" tabindex="-1" id="menuLateral">
+    <div class="offcanvas-header">
+      <div>
+        <div class="menu-logo">SIPV</div>
+        <div class="menu-empresa">AUDI CENTER<br>INSURGENTES</div>
+        <div class="menu-sistema">Sistema Inteligente de Prevención y Verificación</div>
+      </div>
+      <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas"></button>
+    </div>
+    <div class="offcanvas-body">
+      <div class="menu-seccion">Navegación</div>
+      <nav class="nav flex-column">
+        <a class="nav-link" href="<?= $RAIZ ?>activos/areas.php/SegundoNivel.php"><i class="fas fa-arrow-left"></i>Volver al <?= $e($NIVEL) ?></a>
+        <a class="nav-link activo" href="<?= $e($PAGINA) ?>"><i class="fas fa-lightbulb"></i>Luces de emergencia</a>
+      </nav>
+      <div class="menu-seccion mt-3">Módulos</div>
+      <nav class="nav flex-column">
+        <a class="nav-link" href="<?= $RAIZ ?>alertas/alertas.php"><i class="fas fa-bell"></i>Centro de alertas</a>
+        <a class="nav-link" href="<?= $RAIZ ?>calendario/index.html"><i class="fas fa-calendar-days"></i>Calendario</a>
+        <a class="nav-link" href="documentos.php"><i class="fas fa-file-lines"></i>Documentos</a>
+      </nav>
+    </div>
+  </div>
 
-<div class="container-fluid contenedor-metricas">
+  <main class="container-fluid px-3 py-3">
 
+    <?php if ($msg): ?>
+      <div class="alert alert-<?= $e($msg['tipo']) ?> alert-dismissible fade show <?= $vista !== 'lista' ? 'ficha' : '' ?>">
+        <?= $e($msg['texto']) ?>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      </div>
+    <?php endif; ?>
+
+<?php if ($vista !== 'lista' && !$x): ?>
+    <!-- ================= Luz no encontrada ================= -->
+    <div class="ficha">
+      <div class="alert alert-warning">No se encontró la luz en <?= $e($NIVEL) ?>.</div>
+      <a href="<?= $e($PAGINA) ?>" class="btn btn-accion">Regresar</a>
+    </div>
+
+<?php elseif ($vista === 'ver'):
+    $f = fn($v) => $v ? date('d/m/Y', strtotime($v)) : '—';
+    $datos = [
+        'ID' => folioLuz($x['id_luz']), 'Tipo de iluminación' => $x['tipo_iluminacion'],
+        'Marca' => $x['marca'], 'Modelo' => $x['modelo'],
+        'Duración de batería' => $x['duracion_bateria'], 'Estado físico' => $x['estado_fisico'],
+        'Piso' => $x['nivel'], 'Área' => $x['nombre_area'],
+        'Fecha de instalación' => $f($x['fecha_instalacion']), 'Última revisión' => $f($x['fecha_ultima_revision']),
+        'Próxima revisión' => $f($x['fecha_proxima_revision']), 'Observaciones' => $x['observaciones'],
+    ];
+    $resH = @pg_query_params($cn, "SELECT fecha_revision, tipo_revision, resultado FROM tb_revisiones
+                                    WHERE tipo_activo = 'luces_emergencia' AND id_activo = $1 ORDER BY fecha_revision DESC", [(int)$x['id_luz']]);
+    $historial = $resH ? (pg_fetch_all($resH) ?: []) : [];
+?>
+    <!-- ================= Ficha de la luz ================= -->
+    <div class="ficha">
+      <div class="bloque encabezado">
+        <h1>Luz de emergencia</h1>
+        <div class="num"><?= $e(folioLuz($x['id_luz'])) ?></div>
+        <span class="estado <?= $claseEstado[$x['estado_revision']] ?>"><?= $e($x['estado_revision']) ?></span>
+      </div>
+
+      <div class="bloque">
+        <div class="bloque-titulo">Información de la luz de emergencia</div>
+        <div class="row p-3 pb-0">
+          <?php foreach ($datos as $etq => $val): ?>
+            <div class="col-md-6 dato"><b><?= $e($etq) ?></b><span><?= $e($val !== null && $val !== '' ? $val : '—') ?></span></div>
+          <?php endforeach; ?>
+          <?php if ($x['evidencia_foto']): ?>
+            <div class="col-12 dato"><b>Evidencia</b><img class="foto mt-1" src="<?= $e($RAIZ . $x['evidencia_foto']) ?>" alt="Evidencia"></div>
+          <?php endif; ?>
+        </div>
+      </div>
+
+      <?php if ($historial): ?>
+      <div class="bloque">
+        <div class="bloque-titulo">Historial de revisiones</div>
+        <div class="table-responsive p-3">
+          <table class="table table-sm mb-0">
+            <tr><th>Fecha</th><th>Tipo</th><th>Resultado</th></tr>
+            <?php foreach ($historial as $r): ?>
+              <tr><td><?= $f($r['fecha_revision']) ?></td><td><?= $e(ucfirst($r['tipo_revision'])) ?></td><td><?= $e(ucfirst(str_replace('_', ' ', $r['resultado']))) ?></td></tr>
+            <?php endforeach; ?>
+          </table>
+        </div>
+      </div>
+      <?php endif; ?>
+
+      <div class="bloque p-3 text-center no-imprimir">
+        <a href="<?= $e($PAGINA) ?>?editar=<?= (int)$x['id_luz'] ?>" class="btn btn-accion rojo me-2">Editar luz</a>
+        <a href="<?= $e($PAGINA) ?>" class="btn btn-accion">Regresar</a>
+      </div>
+    </div>
+
+<?php elseif ($vista === 'editar'): ?>
+    <!-- ================= Editar luz ================= -->
+    <div class="ficha">
+      <div class="bloque encabezado">
+        <h1>Editar luz de emergencia</h1>
+        <div class="num"><?= $e(folioLuz($x['id_luz'])) ?></div>
+      </div>
+      <form class="bloque" method="post" enctype="multipart/form-data">
+        <div class="bloque-titulo">Datos de la luz de emergencia</div>
+        <div class="p-3">
+          <input type="hidden" name="token" value="<?= $TOKEN ?>">
+          <input type="hidden" name="accion" value="actualizar">
+          <input type="hidden" name="id_luz" value="<?= (int)$x['id_luz'] ?>">
+          <?= camposFormulario($x, $areas, $e) ?>
+        </div>
+        <div class="p-3 text-center border-top">
+          <button type="submit" class="btn btn-accion rojo me-2"><i class="fas fa-save me-1"></i> Guardar cambios</button>
+          <a href="<?= $e($PAGINA) ?>?ver=<?= (int)$x['id_luz'] ?>" class="btn btn-accion">Cancelar</a>
+        </div>
+      </form>
+    </div>
+
+<?php else: ?>
+    <!-- ================= Lista ================= -->
     <div class="row g-3 mb-4">
-
-        <div class="col-lg-3 col-md-6">
-            <div class="card tarjeta-metrica p-3 border-start border-success border-4 shadow-sm">
-                <small class="text-muted">Cumplimiento</small>
-                <h3 class="fw-bold text-success m-0">
-                    <?= $cumplimiento ?>%
-                </h3>
-            </div>
-        </div>
-
-        <div class="col-lg-3 col-md-6">
-            <div class="card tarjeta-metrica p-3 border-start border-success border-4 shadow-sm">
-                <small class="text-muted">Al corriente</small>
-                <h3 class="fw-bold text-success m-0">
-                    <?= $al_corriente ?>
-                </h3>
-            </div>
-        </div>
-
-        <div class="col-lg-3 col-md-6">
-            <div class="card tarjeta-metrica p-3 border-start border-warning border-4 shadow-sm">
-                <small class="text-muted">Por vencer</small>
-                <h3 class="fw-bold text-warning m-0">
-                    <?= $por_vencer ?>
-                </h3>
-            </div>
-        </div>
-
-        <div class="col-lg-3 col-md-6">
-            <div class="card tarjeta-metrica p-3 border-start border-danger border-4 shadow-sm">
-                <small class="text-muted">Vencidos</small>
-                <h3 class="fw-bold text-danger m-0">
-                    <?= $vencidos ?>
-                </h3>
-            </div>
-        </div>
-
+      <div class="col-6 col-lg-3"><div class="tarjeta"><span>Cumplimiento</span><strong><?= $cumplimiento ?>%</strong></div></div>
+      <div class="col-6 col-lg-3"><div class="tarjeta"><span>Al corriente</span><strong><?= $cuenta['Al corriente'] ?></strong></div></div>
+      <div class="col-6 col-lg-3"><div class="tarjeta"><span>Por vencer</span><strong><?= $cuenta['Por vencer'] ?></strong></div></div>
+      <div class="col-6 col-lg-3"><div class="tarjeta"><span>Vencidos</span><strong><?= $cuenta['Vencido'] ?></strong></div></div>
     </div>
 
-</div>
-
-<!-- =====================================================
-     ENCABEZADO Y BOTÓN AGREGAR
-     ===================================================== -->
-
-<div class="container-fluid d-flex justify-content-between align-items-center mt-1 pt-3 mb-3">
-
-    <h5 class="mb-0">
-        <i class="fas fa-lightbulb text-warning me-2"></i>
-        ACTIVOS
-    </h5>
-
-    <a
-        href="../../agre.luc.Emegen/luc.Emeregencia.php"
-        class="btn btn-primary"
-    >
-        <i class="fas fa-plus me-1"></i>
-        Agregar
-    </a>
-
-</div>
-
-<!-- =====================================================
-     TABLA DE LUCES DE EMERGENCIA
-     ===================================================== -->
-
-<div class="container-fluid">
-
-    <div class="card shadow-sm mb-5">
-
-        <div class="card-header bg-white">
-            <h5 class="mb-0">
-                <i class="fas fa-list me-2 text-primary"></i>
-                Luces de emergencia del Segundo Nivel
-            </h5>
-        </div>
-
-        <div class="card-body">
-
-            <!-- BUSCADOR Y FILTRO -->
-
-            <div class="row g-2 mb-3">
-
-                <div class="col-md-6">
-                    <input
-                        type="text"
-                        id="buscadorLuces"
-                        class="form-control"
-                        placeholder="Buscar por ID, área, marca o modelo..."
-                    >
-                </div>
-
-                <div class="col-md-4">
-                    <select id="filtroEstado" class="form-select">
-                        <option value="">Todos los estados</option>
-                        <option value="Al corriente">Al corriente</option>
-                        <option value="Por vencer">Por vencer</option>
-                        <option value="Vencido">Vencido</option>
-                        <option value="Sin fecha">Sin fecha</option>
-                    </select>
-                </div>
-
-            </div>
-
-            <!-- TABLA -->
-
-            <div class="table-responsive">
-
-                <table class="table table-hover align-middle" id="tablaLuces">
-
-                    <thead class="table-light">
-                        <tr>
-                            <th>ID</th>
-                            <th>Área</th>
-                            <th>Tipo de iluminación</th>
-                            <th>Marca</th>
-                            <th>Modelo</th>
-                            <th>Duración de batería</th>
-                            <th>Estado físico</th>
-                            <th>Próx. revisión</th>
-                            <th>Estado</th>
-                            <th>Acciones</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-
-                    <?php if (!empty($listaLuces)): ?>
-
-                        <?php foreach ($listaLuces as $luz): ?>
-
-                            <?php
-                            $claseEstado = 'bg-secondary';
-
-                            if ($luz['estado_seguimiento'] === 'Al corriente') {
-                                $claseEstado = 'bg-success';
-                            } elseif ($luz['estado_seguimiento'] === 'Por vencer') {
-                                $claseEstado = 'bg-warning text-dark';
-                            } elseif ($luz['estado_seguimiento'] === 'Vencido') {
-                                $claseEstado = 'bg-danger';
-                            }
-
-                            $idLuz = (int) $luz['id_luz'];
-                            ?>
-
-                            <tr data-estado="<?= htmlspecialchars($luz['estado_seguimiento'], ENT_QUOTES, 'UTF-8') ?>">
-
-                                <td>
-                                    <strong><?= $idLuz ?></strong>
-                                </td>
-
-                                <td>
-                                    <?= htmlspecialchars($luz['nombre_area'] ?? '—', ENT_QUOTES, 'UTF-8') ?>
-                                </td>
-
-                                <td>
-                                    <?= htmlspecialchars($luz['tipo_iluminacion'] ?? '—', ENT_QUOTES, 'UTF-8') ?>
-                                </td>
-
-                                <td>
-                                    <?= htmlspecialchars($luz['marca'] ?? '—', ENT_QUOTES, 'UTF-8') ?>
-                                </td>
-
-                                <td>
-                                    <?= htmlspecialchars($luz['modelo'] ?? '—', ENT_QUOTES, 'UTF-8') ?>
-                                </td>
-
-                                <td>
-                                    <?= htmlspecialchars($luz['duracion_bateria'] ?? '—', ENT_QUOTES, 'UTF-8') ?>
-                                </td>
-
-                                <td>
-                                    <?= htmlspecialchars($luz['estado_fisico'] ?? '—', ENT_QUOTES, 'UTF-8') ?>
-                                </td>
-
-                                <td>
-                                    <?= htmlspecialchars($luz['fecha_formateada'], ENT_QUOTES, 'UTF-8') ?>
-                                </td>
-
-                                <td>
-                                    <span class="badge <?= $claseEstado ?>">
-                                        <?= htmlspecialchars($luz['estado_seguimiento'], ENT_QUOTES, 'UTF-8') ?>
-                                    </span>
-                                </td>
-
-                                <td>
-                                    <div class="d-flex gap-1">
-
-                                        <a
-                                            href="ver_luces.php?id=<?= $idLuz ?>"
-                                            class="btn btn-outline-primary btn-sm"
-                                            title="Ver luz de emergencia"
-                                        >
-                                            <i class="fas fa-eye me-1"></i>
-                                            Ver
-                                        </a>
-
-                                        <button
-                                            type="button"
-                                            class="btn btn-outline-dark btn-sm"
-                                            onclick="mostrarQR(<?= $idLuz ?>)"
-                                            title="Generar código QR"
-                                        >
-                                            <i class="fas fa-qrcode me-1"></i>
-                                            QR
-                                        </button>
-
-                                    </div>
-                                </td>
-
-                            </tr>
-
-                        <?php endforeach; ?>
-
-                    <?php else: ?>
-
-                        <tr data-estado="">
-                            <td colspan="10" class="text-center text-muted py-4">
-                                <i class="fas fa-info-circle me-1"></i>
-                                No hay luces de emergencia registradas en el Segundo Nivel.
-                            </td>
-                        </tr>
-
-                    <?php endif; ?>
-
-                    </tbody>
-
-                </table>
-
-            </div>
-
-            <div class="text-muted small">
-                Total de luces registradas: <?= count($listaLuces) ?>
-            </div>
-
-        </div>
-
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h2 class="titulo-pagina">ACTIVOS</h2>
+      <button class="btn btn-agregar" data-bs-toggle="modal" data-bs-target="#modalAgregar">
+        <i class="fas fa-plus"></i> Agregar
+      </button>
     </div>
 
-</div>
+    <div class="caja">
+      <div class="caja-cabecera">
+        <h5><i class="fas fa-list-ul"></i>Luces de emergencia del <?= $e($NIVEL) ?></h5>
+      </div>
+      <div class="p-3">
+        <div class="row g-2 mb-3">
+          <div class="col-md-7">
+            <input type="text" class="form-control form-control-lg" id="buscador" placeholder="Buscar por folio...">
+          </div>
+          <div class="col-md-4">
+            <select class="form-select form-select-lg" id="filtroEstado">
+              <option value="">Todos los estados</option>
+              <option>Al corriente</option><option>Por vencer</option><option>Vencido</option><option>Sin fecha</option>
+            </select>
+          </div>
+        </div>
 
-<!-- =====================================================
-     MODAL DEL CÓDIGO QR
-     ===================================================== -->
+        <div class="table-responsive">
+          <table class="table tabla mb-0">
+            <thead>
+              <tr><th>ID</th><th>Tipo</th><th>Área</th><th>Próx. revisión</th><th>Estado</th><th>Acciones</th></tr>
+            </thead>
+            <tbody id="cuerpoTabla">
+              <?php foreach ($luces as $a): $folio = folioLuz($a['id_luz']); ?>
+                <tr data-estado="<?= $e($a['estado_revision']) ?>" data-texto="<?= $e(mb_strtolower($folio . ' ' . $a['id_luz'])) ?>">
+                  <td class="folio"><?= $e($folio) ?></td>
+                  <td><?= $e($a['tipo_iluminacion'] ?: '—') ?></td>
+                  <td><?= $e($a['nombre_area']) ?></td>
+                  <td><?= $a['fecha_proxima_revision'] ? date('d M Y', strtotime($a['fecha_proxima_revision'])) : '—' ?></td>
+                  <td><span class="estado <?= $claseEstado[$a['estado_revision']] ?>"><?= $e($a['estado_revision']) ?></span></td>
+                  <td class="text-nowrap">
+                    <a class="btn btn-accion" href="<?= $e($PAGINA) ?>?ver=<?= (int)$a['id_luz'] ?>"><i class="fas fa-eye me-1"></i> Ver</a>
+                    <a class="btn btn-accion gris" href="<?= $e($PAGINA) ?>?editar=<?= (int)$a['id_luz'] ?>"><i class="fas fa-pen me-1"></i> Editar</a>
+                    <button class="btn btn-accion" onclick="verQR(<?= (int)$a['id_luz'] ?>, '<?= $e($folio) ?>')"><i class="fas fa-qrcode me-1"></i> QR</button>
+                    <form method="post" class="d-inline" onsubmit="return confirm('¿Eliminar la luz <?= $e($folio) ?>? Esta acción no se puede deshacer.');">
+                      <input type="hidden" name="token" value="<?= $TOKEN ?>">
+                      <input type="hidden" name="accion" value="eliminar">
+                      <input type="hidden" name="id_luz" value="<?= (int)$a['id_luz'] ?>">
+                      <button class="btn btn-accion rojo"><i class="fas fa-trash me-1"></i> Eliminar</button>
+                    </form>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+          <p class="text-center my-3 sin-registros <?= $luces ? 'd-none' : '' ?>" id="sinResultados">
+            No hay luces de emergencia registradas en el <?= $e($NIVEL) ?>.
+          </p>
+        </div>
+      </div>
+    </div>
 
-<div class="modal fade" id="modalQR" tabindex="-1" aria-hidden="true">
+    <!-- ===== Modal: Agregar luz ===== -->
+    <div class="modal fade" id="modalAgregar" tabindex="-1">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <form class="modal-content" method="post" enctype="multipart/form-data">
+          <div class="modal-header">
+            <h5 class="modal-title"><i class="fas fa-lightbulb me-2"></i>Agregar luz de emergencia · <?= $e($NIVEL) ?></h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <input type="hidden" name="token" value="<?= $TOKEN ?>">
+            <input type="hidden" name="accion" value="agregar">
+            <?= camposFormulario([], $areas, $e) ?>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-dark" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-agregar"><i class="fas fa-save"></i> Guardar</button>
+          </div>
+        </form>
+      </div>
+    </div>
 
-    <div class="modal-dialog modal-dialog-centered">
-
+    <!-- ===== Modal: Código QR ===== -->
+    <div class="modal fade" id="modalQR" tabindex="-1">
+      <div class="modal-dialog modal-dialog-centered" style="max-width: 420px;">
         <div class="modal-content">
-
-            <div class="modal-header">
-                <h5 class="modal-title">
-                    <i class="fas fa-qrcode me-2"></i>
-                    Código QR de la luz de emergencia
-                </h5>
-
-                <button
-                    type="button"
-                    class="btn-close"
-                    data-bs-dismiss="modal"
-                    aria-label="Cerrar"
-                ></button>
-            </div>
-
-            <div class="modal-body text-center">
-
-                <div id="folioQR" class="folio-qr"></div>
-
-                <div id="contenedorQR"></div>
-
-                <p class="text-muted mt-3 mb-0">
-                    Escanea este código para consultar la información de la luz de emergencia.
-                </p>
-
-            </div>
-
-            <div class="modal-footer">
-                <button
-                    type="button"
-                    class="btn btn-secondary"
-                    data-bs-dismiss="modal"
-                >
-                    Cerrar
-                </button>
-            </div>
-
+          <div class="modal-header">
+            <h5 class="modal-title"><i class="fas fa-qrcode me-2"></i>Código QR de la luz de emergencia</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body text-center">
+            <div class="fw-bold mb-2" id="qrTitulo"></div>
+            <div id="codigoQR"></div>
+            <p class="text-muted mt-3 mb-0">Escanea este código para consultar la información de la luz de emergencia.</p>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-secondary fw-bold px-3" data-bs-dismiss="modal">Cerrar</button>
+          </div>
         </div>
-
+      </div>
     </div>
+<?php endif; ?>
+  </main>
 
-</div>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<?php if ($vista === 'lista'): ?>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
 
-<!-- =====================================================
-     LIBRERÍAS
-     ===================================================== -->
+    // ---------- Buscador y filtro ----------
+    const HAY_REGISTROS = <?= $luces ? 'true' : 'false' ?>;
+    function filtrar() {
+      const texto = $('buscador').value.toLowerCase().trim(), estado = $('filtroEstado').value;
+      let visibles = 0;
+      document.querySelectorAll('#cuerpoTabla tr').forEach(tr => {
+        const ok = (!texto || tr.dataset.texto.includes(texto)) && (!estado || tr.dataset.estado === estado);
+        tr.classList.toggle('d-none', !ok);
+        if (ok) visibles++;
+      });
+      $('sinResultados').classList.toggle('d-none', visibles > 0);
+      $('sinResultados').textContent = HAY_REGISTROS ? 'No hay luces que coincidan con la búsqueda.'
+                                                     : 'No hay luces de emergencia registradas en el <?= $e($NIVEL) ?>.';
+    }
+    $('buscador').addEventListener('input', filtrar);
+    $('filtroEstado').addEventListener('change', filtrar);
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js"></script>
-
-<!-- =====================================================
-     BUSCADOR, FILTRO Y QR
-     ===================================================== -->
-
-<script>
-/* ==========================================================
-   BUSCADOR Y FILTRO
-   ========================================================== */
-
-const buscador = document.getElementById('buscadorLuces');
-const filtroEstado = document.getElementById('filtroEstado');
-
-function filtrarTabla() {
-
-    const textoBusqueda = buscador.value.toLowerCase().trim();
-    const estadoSeleccionado = filtroEstado.value;
-
-    const filas = document.querySelectorAll('#tablaLuces tbody tr');
-
-    filas.forEach(function (fila) {
-
-        const texto = fila.textContent.toLowerCase();
-        const estadoFila = fila.dataset.estado || '';
-
-        const coincideTexto = texto.includes(textoBusqueda);
-
-        const coincideEstado =
-            estadoSeleccionado === '' ||
-            estadoFila === estadoSeleccionado;
-
-        fila.style.display =
-            (coincideTexto && coincideEstado) ? '' : 'none';
-
-    });
-}
-
-buscador.addEventListener('input', filtrarTabla);
-filtroEstado.addEventListener('change', filtrarTabla);
-
-
-/* ==========================================================
-   GENERAR CÓDIGO QR
-   ========================================================== */
-
-function mostrarQR(idLuz) {
-
-    const contenedorQR = document.getElementById('contenedorQR');
-
-    // Limpiar el código QR anterior.
-    contenedorQR.innerHTML = '';
-
-    // Mostrar identificador.
-    document.getElementById('folioQR').textContent =
-        'Luz de emergencia: ' + idLuz;
-
-    /*
-     * Generar la URL desde la dirección actual.
-     * Así se conserva el host y el puerto con los que se abrió el módulo.
-     */
-    const urlLuz = new URL('ver_luces.php', window.location.href);
-    urlLuz.searchParams.set('id', idLuz);
-
-    // Crear el código QR.
-    new QRCode(contenedorQR, {
-        text: urlLuz.href,
-        width: 250,
-        height: 250
-    });
-
-    // Abrir la ventana modal.
-    const modal = bootstrap.Modal.getOrCreateInstance(
-        document.getElementById('modalQR')
-    );
-
-    modal.show();
-}
-</script>
-
+    // ---------- QR: abre la ficha de la luz (?ver=ID) ----------
+    const modalQR = new bootstrap.Modal($('modalQR'));
+    function verQR(id, folio) {
+      const url = location.origin + location.pathname + '?ver=' + id;
+      $('qrTitulo').textContent = 'Luz: ' + folio;
+      $('codigoQR').innerHTML = '';
+      new QRCode($('codigoQR'), { text: url, width: 210, height: 210, correctLevel: QRCode.CorrectLevel.M });
+      modalQR.show();
+    }
+  </script>
+<?php endif; ?>
 </body>
 </html>
