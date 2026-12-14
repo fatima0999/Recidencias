@@ -27,8 +27,6 @@ if(isset($_POST['correo']) && isset($_POST['password'])){
         $sql,
         [$correo]
     );
-
-
     if(pg_num_rows($resultado) > 0){
 
 
