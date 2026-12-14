@@ -2,8 +2,7 @@
 
 session_start();
 
-include "../clases/Conexion.php";
-
+include "../clases/conexion.php";
 
 if(isset($_POST['correo']) && isset($_POST['password'])){
 
@@ -16,6 +15,7 @@ if(isset($_POST['correo']) && isset($_POST['password'])){
 
     $bd = $conexion->conectar();
 
+    
 
     $sql = "SELECT *
             FROM tb_usuarios
