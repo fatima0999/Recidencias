@@ -5,6 +5,16 @@ session_start();
 include "../clases/conexion.php";
 
 
+// ---------- Correos autorizados para registrarse ----------
+// Solo estos correos pueden crear cuenta. Para agregar a alguien, añade su correo aquí (en minúsculas).
+$correosPermitidos = [
+    'sipv.audi@gmail.com',
+    'sipv.audicenter@gmail.com',
+    'sipv.calidad.audi@gmail.com',
+    'sipv.seguridad.audi@gmail.com',
+];
+
+
 if (
     isset($_POST['nombre_completo']) &&
     isset($_POST['correo']) &&
@@ -13,7 +23,7 @@ if (
 ) {
 
     $nombre    = trim($_POST['nombre_completo']);
-    $correo    = trim($_POST['correo']);
+    $correo    = strtolower(trim($_POST['correo']));
     $password  = $_POST['password'];
     $confirmar = $_POST['confirmar_password'];
 
@@ -29,6 +39,11 @@ if (
 
     if (!filter_var($correo, FILTER_VALIDATE_EMAIL)) {
         header("Location: ../registro.php?error=" . urlencode("Correo no válido"));
+        exit();
+    }
+
+    if (!in_array($correo, $correosPermitidos, true)) {
+        header("Location: ../registro.php?error=" . urlencode("Este correo no está autorizado para registrarse"));
         exit();
     }
 
@@ -50,7 +65,7 @@ if (
     // ---------- ¿Ya existe ese correo? ----------
     $existe = pg_query_params(
         $bd,
-        "SELECT 1 FROM tb_usuarios WHERE correo = $1",
+        "SELECT 1 FROM tb_usuarios WHERE LOWER(correo) = $1",
         [$correo]
     );
 
@@ -85,5 +100,3 @@ if (
     exit();
 
 }
-
-?>
