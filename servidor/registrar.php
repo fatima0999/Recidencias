@@ -2,7 +2,7 @@
 
 session_start();
 
-include "../clases/Conexion.php";
+include "../clases/conexion.php";
 
 
 if (

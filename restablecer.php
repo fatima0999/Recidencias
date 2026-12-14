@@ -1,6 +1,6 @@
 <?php
 session_start();
-include "clases/Conexion.php";
+include "clases/conexion.php";
 
 $token = $_GET['token'] ?? '';
 $valido = false;

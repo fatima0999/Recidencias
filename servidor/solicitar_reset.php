@@ -2,7 +2,7 @@
 
 session_start();
 
-include "../clases/Conexion.php";
+include "../clases/conexion.php";
 
 // true  = no hay correo configurado: el enlace se muestra en pantalla (para desarrollo/pruebas)
 // false = se manda por correo con mail() (requiere configurar el servidor de correo)
