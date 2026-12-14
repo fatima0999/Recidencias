@@ -818,6 +818,7 @@ $totalVencidas = count($vencidas);
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
 <script>
 /* ========= MENÚ LATERAL SIPV ========= */
@@ -849,9 +850,18 @@ $totalVencidas = count($vencidas);
         if (e.key === "Escape") cerrarMenu();
     });
 
-    // PDF: abre la ventana de imprimir (ahí eliges "Guardar como PDF")
+    // PDF: descarga directa del listado de alertas
     document.getElementById("btnPdf").addEventListener("click", function () {
-        window.print();
+        const contenido = document.querySelector("main.contenedor");
+        const fecha = new Date().toISOString().slice(0, 10);
+        html2pdf().set({
+            margin: 8,
+            filename: "alertas_sipv_" + fecha + ".pdf",
+            image: { type: "jpeg", quality: 0.95 },
+            html2canvas: { scale: 2, useCORS: true },
+            jsPDF: { unit: "mm", format: "letter", orientation: "landscape" },
+            pagebreak: { mode: ["css", "legacy"], avoid: "tr" }
+        }).from(contenido).save();
     });
 })();
 </script>
