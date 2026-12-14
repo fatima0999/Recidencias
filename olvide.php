@@ -82,9 +82,8 @@
         .tarjeta-login a.enlace:hover { text-decoration: underline; }
 
         .alert-danger { background: #fbe0e3; color: #8f0719; border: 1px solid #f1b8bf; border-radius: 10px; }
+        .alert-success { background: #dff3e8; color: #0f5132; border: 1px solid #b7e1c8; border-radius: 10px; }
 
-        .alert-success { background: #dff3e8; color: #0f5132; border: 1px solid #f1b8bf; border-color:#b7e1c8; border-radius: 10px; }
-        .alert-warning { background: #fff3cd; color: #664d03; border: 1px solid #f1dc9a; border-radius: 10px; word-break: break-all; }
         .pie { margin-top: 26px; color: #9a9da6; font-size: .85rem; text-align: center; }
         .pie strong { color: #ffffff; letter-spacing: 1.5px; }
 
@@ -96,7 +95,7 @@
             .logo-sipv { width: 170px; height: 170px; margin-left: -85px; top: -85px; }
         }
         @media (prefers-reduced-motion: reduce) { .logo-sipv, .tarjeta-login { animation: none; } }
-        </style>
+    </style>
 </head>
 <body>
 
@@ -112,16 +111,8 @@
 
         <?php if (isset($_GET['ok'])) { ?>
             <div class="alert alert-success">
-                Si el correo está registrado, te enviamos un enlace para restablecer tu contraseña. Vence en 30 minutos.
+                Solicitud registrada. Si no recibes el correo, contacta al administrador del sistema para restablecer tu contraseña.
             </div>
-        <?php } ?>
-
-        <?php if (!empty($_SESSION['link_reset_dev'])) { ?>
-            <div class="alert alert-warning">
-                <strong>Modo desarrollo:</strong> no hay servidor de correo, así que aquí está tu enlace:<br>
-                <a href="<?php echo htmlspecialchars($_SESSION['link_reset_dev']); ?>"><?php echo htmlspecialchars($_SESSION['link_reset_dev']); ?></a>
-            </div>
-            <?php unset($_SESSION['link_reset_dev']); ?>
         <?php } ?>
 
         <div class="encabezado">
